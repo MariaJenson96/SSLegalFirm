@@ -1,17 +1,31 @@
 namespace CourtDiary.Core.Models;
 
-/// <summary>Court dates are Indian dates: every "today" in the app is today in IST.</summary>
+// All court dates are Indian dates, so "today" always means today in IST.
 public static class IndiaTime
 {
     public static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
 
-    public static DateTimeOffset ToIst(DateTimeOffset value) => TimeZoneInfo.ConvertTime(value, Zone);
-    public static DateOnly Today(DateTimeOffset utcNow) => DateOnly.FromDateTime(ToIst(utcNow).DateTime);
-    public static TimeOnly TimeOfDay(DateTimeOffset utcNow) => TimeOnly.FromDateTime(ToIst(utcNow).DateTime);
+    public static DateTimeOffset ToIst(DateTimeOffset value)
+    {
+        return TimeZoneInfo.ConvertTime(value, Zone);
+    }
 
-    /// <summary>A local IST date and time as an offset value (+05:30).</summary>
-    public static DateTimeOffset At(DateOnly date, TimeOnly time) =>
-        new(date.ToDateTime(time), Zone.GetUtcOffset(date.ToDateTime(time)));
+    public static DateOnly Today(DateTimeOffset utcNow)
+    {
+        return DateOnly.FromDateTime(ToIst(utcNow).DateTime);
+    }
+
+    public static TimeOnly TimeOfDay(DateTimeOffset utcNow)
+    {
+        return TimeOnly.FromDateTime(ToIst(utcNow).DateTime);
+    }
+
+    // Builds an IST date and time (+05:30).
+    public static DateTimeOffset At(DateOnly date, TimeOnly time)
+    {
+        var local = date.ToDateTime(time);
+        return new DateTimeOffset(local, Zone.GetUtcOffset(local));
+    }
 }
 
 public interface IClock
@@ -20,7 +34,7 @@ public interface IClock
     DateOnly TodayIst => IndiaTime.Today(UtcNow);
 }
 
-public sealed class SystemClock : IClock
+public class SystemClock : IClock
 {
     public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
 }

@@ -6,40 +6,68 @@ using Microsoft.Extensions.Options;
 
 namespace CourtDiary.Core.Services;
 
-public sealed record OtpRequested(string Mobile, bool IsNewUser);
-
-public sealed class AuthService(IAuthRepository auth, IAdminRepository admin, IUserRepository users, ISmsSender sms,
-    IOptions<CourtDiaryOptions> options)
+public class OtpRequested
 {
-    private readonly CourtDiaryOptions _options = options.Value;
+    public string Mobile { get; set; } = "";
+    public bool IsNewUser { get; set; }
+}
+
+public class AuthService
+{
+    private readonly IAuthRepository _auth;
+    private readonly IAdminRepository _admin;
+    private readonly IUserRepository _users;
+    private readonly ISmsSender _sms;
+    private readonly CourtDiaryOptions _options;
+
+    public AuthService(IAuthRepository auth, IAdminRepository admin, IUserRepository users, ISmsSender sms,
+        IOptions<CourtDiaryOptions> options)
+    {
+        _auth = auth;
+        _admin = admin;
+        _users = users;
+        _sms = sms;
+        _options = options.Value;
+    }
 
     public async Task<OtpRequested> RequestOtpAsync(string? mobileInput, CancellationToken ct)
     {
-        var mobile = PhoneRules.NormaliseMobile(mobileInput)
-                     ?? throw new BusinessRuleException(0, "Enter a valid 10-digit mobile number.");
-        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-        var isNew = await auth.CreateOtpAsync(mobile, code, ct);
-        await sms.SendOtpAsync(mobile, code, ct);
-        return new OtpRequested(mobile, isNew);
+        var mobile = PhoneRules.NormaliseMobile(mobileInput);
+        if (mobile == null)
+            throw new BusinessRuleException(0, "Enter a valid 10-digit mobile number.");
+
+        var code = RandomNumberGenerator.GetInt32(0, 1000000).ToString("D6");
+        var isNewUser = await _auth.CreateOtpAsync(mobile, code, ct);
+        await _sms.SendOtpAsync(mobile, code, ct);
+
+        return new OtpRequested { Mobile = mobile, IsNewUser = isNewUser };
     }
 
     public async Task<SignedInUser> VerifyAsync(string? mobileInput, string? code, bool consent, CancellationToken ct)
     {
-        var mobile = PhoneRules.NormaliseMobile(mobileInput)
-                     ?? throw new BusinessRuleException(0, "Start again and enter your mobile number.");
+        var mobile = PhoneRules.NormaliseMobile(mobileInput);
+        if (mobile == null)
+            throw new BusinessRuleException(0, "Start again and enter your mobile number.");
+
         code = code?.Trim();
-        if (code is null || code.Length != 6 || !code.All(char.IsAsciiDigit))
+        if (code == null || code.Length != 6 || !code.All(char.IsAsciiDigit))
             throw new BusinessRuleException(BusinessRuleException.OtpWrong, "Enter the 6-digit code.");
 
-        var user = await auth.VerifyOtpAsync(mobile, code, consent ? _options.ConsentVersion : null, ct);
+        var consentVersion = consent ? _options.ConsentVersion : null;
+        var user = await _auth.VerifyOtpAsync(mobile, code, consentVersion, ct);
 
+        // Numbers listed in AdminMobiles are promoted on sign-in.
         if (user.Role != UserRole.Admin && _options.AdminMobiles.Contains(mobile))
         {
-            await admin.SetRoleAsync(user.UserId, UserRole.Admin, ct);
-            // SetRole issues a new security stamp, so read it back for the cookie.
-            var profile = await users.GetAsync(user.UserId, ct);
-            return user with { Role = UserRole.Admin, SecurityStamp = profile?.SecurityStamp ?? user.SecurityStamp };
+            await _admin.SetRoleAsync(user.UserId, UserRole.Admin, ct);
+
+            // Changing the role also changes the security stamp, so read it again.
+            var profile = await _users.GetAsync(user.UserId, ct);
+            user.Role = UserRole.Admin;
+            if (profile != null)
+                user.SecurityStamp = profile.SecurityStamp;
         }
+
         return user;
     }
 }

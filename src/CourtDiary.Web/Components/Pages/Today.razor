@@ -27,7 +27,7 @@
     </div>
 }
 
-@if (_hearings is null)
+@if (_hearings == null)
 {
     <p class="cd-muted">Loading…</p>
 }
@@ -40,7 +40,7 @@ else
         <a class="cd-stat" href="#tasks"><div class="cd-stat-num">@(_tasks?.Count ?? 0)</div><div class="cd-stat-label">Tasks due</div></a>
     </div>
 
-    @if (_pending is { Count: > 0 })
+    @if (_pending != null && _pending.Count > 0)
     {
         <div class="cd-banner" role="note">
             <Icon Name="alert" />
@@ -68,7 +68,7 @@ else
         }
     </section>
 
-    @if (_pending is { Count: > 0 })
+    @if (_pending != null && _pending.Count > 0)
     {
         <section id="pending" class="cd-court-group" aria-labelledby="h-pending">
             <h2 id="h-pending">Pending matters <span class="cd-count">@_pending.Count</span></h2>
@@ -82,11 +82,11 @@ else
 
     <section id="tasks" class="cd-court-group" aria-labelledby="h-tasks">
         <h2 id="h-tasks">Tasks due today and overdue <span class="cd-count">@(_tasks?.Count ?? 0)</span></h2>
-        @if (_tasks is { Count: 0 })
+        @if (_tasks != null && _tasks.Count == 0)
         {
             <p class="cd-muted">Nothing due. <a href="tasks">Add a task</a></p>
         }
-        else if (_tasks is not null)
+        else if (_tasks != null)
         {
             @foreach (var t in _tasks)
             {
@@ -96,7 +96,7 @@ else
                         <strong>@t.Title</strong>
                         <div class="cd-muted cd-small">
                             @t.TaskType.Label() · <span class="cd-num">@IndiaTime.ToIst(t.DueAt).ToString("dd MMM, h:mm tt", CultureInfo.InvariantCulture)</span>
-                            @if (t.CaseNumber is not null) { <text> · </text><a href="cases/@t.CaseId">@t.CaseNumber</a> }
+                            @if (t.CaseNumber != null) { <text> · </text><a href="cases/@t.CaseId">@t.CaseNumber</a> }
                         </div>
                     </label>
                     @if (IndiaTime.Today(t.DueAt) < Today) { <CdBadge Kind="pending">Overdue</CdBadge> }
@@ -106,15 +106,16 @@ else
     </section>
 }
 
-@if (_recording is { } r)
+@if (_recording != null)
 {
+    var r = _recording;
     <RecordProceedingsDialog HearingId="r.HearingId" CaseId="r.CaseId" CaseNumber="@r.DisplayNumber" HearingDate="r.HearingDate"
                              RowVersion="r.RowVersion" Purpose="@(r.Purpose ?? r.Stage)" OnSaved="Recorded" OnClose="() => _recording = null" />
 }
 
 @code {
-    private IReadOnlyList<HearingListItem>? _hearings, _pending;
-    private IReadOnlyList<TaskItem>? _tasks;
+    private List<HearingListItem>? _hearings, _pending;
+    private List<TaskItem>? _tasks;
     private HearingListItem? _recording;
     private bool _pushOff;
 
@@ -138,7 +139,7 @@ else
             var supported = await JS.InvokeAsync<bool>("cd.push.supported");
             var endpoint = supported ? await JS.InvokeAsync<string?>("cd.push.current") : null;
             var permission = await JS.InvokeAsync<string>("cd.push.permission");
-            _pushOff = endpoint is null && permission != "denied" && (supported || await JS.InvokeAsync<bool>("cd.push.isIos"));
+            _pushOff = endpoint == null && permission != "denied" && (supported || await JS.InvokeAsync<bool>("cd.push.isIos"));
             if (_pushOff) StateHasChanged();
         }
         catch (JSException) { }

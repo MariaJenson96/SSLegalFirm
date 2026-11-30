@@ -15,7 +15,7 @@
     </div>
 </div>
 
-@if (_cells is null)
+@if (_cells == null)
 {
     <p class="cd-muted">Loading…</p>
 }
@@ -38,8 +38,9 @@ else
     </div>
 }
 
-@if (_selected is { } day)
+@if (_selected != null)
 {
+    var day = _selected.Value;
     <section class="cd-card" style="margin-top:20px" aria-labelledby="h-day">
         <div class="cd-page-head" style="margin-bottom:8px">
             <h2 id="h-day" style="margin:0">@FmtLong(day)</h2>
@@ -52,8 +53,8 @@ else
                 }
             </div>
         </div>
-        @if (DateRules.SundayWarning(day) is not null && _dayHearings is { Count: > 0 }) { <div class="cd-warning">This is a Sunday.</div> }
-        @if (_dayHearings is null) { <p class="cd-muted">Loading…</p> }
+        @if (DateRules.SundayWarning(day) != null && _dayHearings != null && _dayHearings.Count > 0) { <div class="cd-warning">This is a Sunday.</div> }
+        @if (_dayHearings == null) { <p class="cd-muted">Loading…</p> }
         else if (_dayHearings.Count == 0) { <p class="cd-muted">No hearings on this day.</p> }
         else
         {
@@ -71,7 +72,7 @@ else
     </section>
 }
 
-@if (_shift is not null)
+@if (_shift != null)
 {
     <CdModal Title="Shift all hearings" OnClose="() => _shift = null">
         <ChildContent>
@@ -92,8 +93,9 @@ else
     </CdModal>
 }
 
-@if (_record is { } r)
+@if (_record != null)
 {
+    var r = _record;
     <RecordProceedingsDialog HearingId="r.HearingId" CaseId="r.CaseId" CaseNumber="@r.DisplayNumber" HearingDate="r.HearingDate"
                              RowVersion="r.RowVersion" Purpose="@(r.Purpose ?? r.Stage)" OnSaved="Recorded" OnClose="() => _record = null" />
 }
@@ -104,20 +106,41 @@ else
 
     private DateOnly _month;
     private DateOnly? _selected;
-    private IReadOnlyList<CalendarCell>? _cells;
-    private IReadOnlyList<HearingListItem>? _dayHearings;
+    private List<CalendarCell>? _cells;
+    private List<HearingListItem>? _dayHearings;
     private BulkShiftForm? _shift;
     private HearingListItem? _record;
 
     protected override async Task OnParametersSetAsync()
     {
         if (UserId == Guid.Empty) return;
-        var day = DateOnly.TryParseExact(DayParam, "yyyy-MM-dd", out var dd) ? dd : (DateOnly?)null;
-        _month = DateOnly.TryParseExact((MonthParam ?? "") + "-01", "yyyy-MM-dd", out var m) ? m
-               : day is { } d1 ? new DateOnly(d1.Year, d1.Month, 1) : new DateOnly(Today.Year, Today.Month, 1);
+        // ?day=2027-01-18 selects a day, ?month=2027-01 picks the month. Default: this month.
+        DateOnly? day = null;
+        if (DateOnly.TryParseExact(DayParam, "yyyy-MM-dd", out var parsedDay))
+            day = parsedDay;
+
+        if (DateOnly.TryParseExact((MonthParam ?? "") + "-01", "yyyy-MM-dd", out var parsedMonth))
+            _month = parsedMonth;
+        else if (day != null)
+            _month = new DateOnly(day.Value.Year, day.Value.Month, 1);
+        else
+            _month = new DateOnly(Today.Year, Today.Month, 1);
+
         _cells = await CalendarSvc.MonthAsync(UserId, _month, Today, Ct);
-        var select = day ?? (Today.Year == _month.Year && Today.Month == _month.Month ? Today : null);
-        if (select is { } s) await SelectAsync(s); else { _selected = null; _dayHearings = null; }
+
+        // Open the chosen day, or today when looking at this month.
+        if (day == null && Today.Year == _month.Year && Today.Month == _month.Month)
+            day = Today;
+
+        if (day != null)
+        {
+            await SelectAsync(day.Value);
+        }
+        else
+        {
+            _selected = null;
+            _dayHearings = null;
+        }
     }
 
     private string MonthUrl(DateOnly m) => $"calendar?month={m:yyyy-MM}";

@@ -64,7 +64,7 @@
 
     private CaseView View => Enum.TryParse<CaseView>(ViewParam, true, out var v) ? v : CaseView.All;
     private PagedResult<CaseListItem>? _result;
-    private IReadOnlyList<Court> _courts = [];
+    private List<Court> _courts = new();
     private string? _search;
 
     protected override async Task OnUserReadyAsync() => _courts = await CaseSvc.ListCourtsAsync(UserId, Ct);
@@ -74,7 +74,15 @@
         if (UserId == Guid.Empty) return;
         _search = Q;
         _result = null;
-        _result = await CaseSvc.ListAsync(UserId, new CaseQuery(View, Q, Court, Type, Math.Max(1, PageParam ?? 1)), Ct);
+        var query = new CaseQuery
+        {
+            View = View,
+            Search = Q,
+            CourtId = Court,
+            CaseType = Type,
+            Page = Math.Max(1, PageParam ?? 1)
+        };
+        _result = await CaseSvc.ListAsync(UserId, query, Ct);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

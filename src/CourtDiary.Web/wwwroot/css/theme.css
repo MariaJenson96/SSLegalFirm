@@ -1,5 +1,5 @@
-/* Court Diary theme. Black frames the app, white carries the content, gold marks the one thing to act on.
-   Gold is never used for text on white (2.45:1); --cd-gold-dark handles gold text on light backgrounds. */
+/* Court Diary theme: black, white and gold.
+   Do not use --cd-gold for text on white (too light to read). Use --cd-gold-dark instead. */
 
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
   src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2");
@@ -389,5 +389,5 @@ fieldset.cd-fieldset legend { float: none; width: auto; font-size: 15px; font-we
   .cd-print { padding: 0; max-width: none; }
 }
 
-/* FocusOnNavigate moves focus to the page heading for screen readers; no visible ring for that programmatic focus. */
+/* Blazor focuses the page heading after navigation. Hide the outline for that. */
 h1[tabindex="-1"]:focus, main[tabindex="-1"]:focus { outline: none; }

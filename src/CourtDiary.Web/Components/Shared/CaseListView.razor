@@ -1,5 +1,5 @@
 @inject NavigationManager Nav
-@if (Result is null)
+@if (Result == null)
 {
     <p class="cd-muted">Loading…</p>
 }
@@ -26,7 +26,7 @@ else
                 {
                     <tr class="cd-row-link" @onclick="() => Open(c)">
                         <td><a class="cd-case-link" href="cases/@c.CaseId">@c.DisplayNumber</a>
-                            @if (c.Cnr is not null) { <div class="cd-muted cd-small cd-num">@c.Cnr</div> }
+                            @if (c.Cnr != null) { <div class="cd-muted cd-small cd-num">@c.Cnr</div> }
                         </td>
                         <td>@c.Parties</td>
                         @if (ShowCourt) { <td>@c.CourtName</td> }

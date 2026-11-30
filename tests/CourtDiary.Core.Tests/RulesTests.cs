@@ -108,7 +108,7 @@ public class CalendarTests
     public void December_2026_starts_on_tuesday_in_a_monday_first_grid()
     {
         var cells = CalendarService.BuildMonth(new DateOnly(2026, 12, 1),
-            [new CalendarDayCount(new DateOnly(2026, 12, 15), 3, 2)], today: new DateOnly(2026, 12, 1));
+            new List<CalendarDayCount> { new CalendarDayCount { Date = new DateOnly(2026, 12, 15), HearingCount = 3, OpenCount = 2 } }, today: new DateOnly(2026, 12, 1));
         Assert.Equal(35, cells.Count);
         Assert.Equal(new DateOnly(2026, 11, 30), cells[0].Date);
         Assert.False(cells[0].InMonth);
@@ -120,14 +120,27 @@ public class CalendarTests
 
 public class DigestFormatterTests
 {
-    private static HearingListItem H(string court, string no, string client) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2027, 1, 18), no, 2026, Guid.NewGuid(), court, client, "State",
-            "Arguments", null, null, HearingOutcome.Scheduled, null, [1]);
+    private static HearingListItem H(string court, string no, string client)
+    {
+        return new HearingListItem
+        {
+            HearingDate = new DateOnly(2027, 1, 18),
+            CaseNumber = no,
+            CaseYear = 2026,
+            CourtName = court,
+            ClientName = client,
+            OppositeParty = "State",
+            Stage = "Arguments"
+        };
+    }
 
     [Fact]
     public void Email_groups_by_court_and_encodes_html()
     {
-        var items = new DigestItems([H("Madras High Court", "WP 1", "<script>x</script>"), H("Family Court", "OP 2", "Lakshmi"), H("Madras High Court", "WP 3", "Ravi")], []);
+        var items = new DigestItems
+        {
+            Hearings = { H("Madras High Court", "WP 1", "<script>x</script>"), H("Family Court", "OP 2", "Lakshmi"), H("Madras High Court", "WP 3", "Ravi") }
+        };
         var mail = DigestFormatter.Email("Adv. Priya", new DateOnly(2027, 1, 18), NotificationKind.MorningDigest, items, "https://app");
         Assert.Equal("Today's list: 3 hearings, Mon 18 Jan 2027", mail.Subject);
         Assert.Contains("Madras High Court (2)", mail.Html);
@@ -140,7 +153,7 @@ public class DigestFormatterTests
     [Fact]
     public void Push_summarises_counts_per_court()
     {
-        var items = new DigestItems([H("Madras High Court", "WP 1", "A"), H("Family Court", "OP 2", "B")], []);
+        var items = new DigestItems { Hearings = { H("Madras High Court", "WP 1", "A"), H("Family Court", "OP 2", "B") } };
         var push = DigestFormatter.Push(new DateOnly(2027, 1, 18), NotificationKind.EveningDigest, items);
         Assert.Equal("Tomorrow: 2 hearings", push.Title);
         Assert.Equal("Family Court: 1 · Madras High Court: 1", push.Body);

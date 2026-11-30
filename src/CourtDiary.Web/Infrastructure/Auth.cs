@@ -14,64 +14,90 @@ public static class CdClaims
     public const string AdminRole = "Admin";
     public const string AdminPolicy = "Admin";
 
-    public static ClaimsPrincipal Create(SignedInUser u)
+    public static ClaimsPrincipal Create(SignedInUser user)
     {
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, u.UserId.ToString()),
-            new(ClaimTypes.MobilePhone, u.MobileNumber),
-            new(ClaimTypes.Name, string.IsNullOrWhiteSpace(u.FullName) ? "Advocate" : u.FullName),
-            new(ClaimTypes.Role, u.Role == UserRole.Admin ? AdminRole : "Advocate"),
-            new(Stamp, u.SecurityStamp.ToString())
+            new Claim(ClaimTypes.NameIdentifier, user.UserId.ToString()),
+            new Claim(ClaimTypes.MobilePhone, user.MobileNumber),
+            new Claim(ClaimTypes.Name, string.IsNullOrWhiteSpace(user.FullName) ? "Advocate" : user.FullName),
+            new Claim(ClaimTypes.Role, user.Role == UserRole.Admin ? AdminRole : "Advocate"),
+            new Claim(Stamp, user.SecurityStamp.ToString())
         };
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        return new ClaimsPrincipal(identity);
     }
 
-    /// <summary>UserId always comes from the auth cookie, never from the URL or a form.</summary>
-    public static Guid UserId(this ClaimsPrincipal user) =>
-        Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
+    // The user id always comes from the sign-in cookie, never from the URL or a form.
+    public static Guid UserId(this ClaimsPrincipal user)
+    {
+        var value = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        return Guid.TryParse(value, out var id) ? id : Guid.Empty;
+    }
 }
 
-/// <summary>
-/// Re-checks the signed-in user every 30 minutes. A deleted account or "Sign out everywhere"
-/// (new security stamp) ends open interactive sessions.
-/// </summary>
-public sealed class RevalidatingAuthStateProvider(ILoggerFactory loggerFactory, IServiceScopeFactory scopes)
-    : RevalidatingServerAuthenticationStateProvider(loggerFactory)
+// Checks the signed-in user again every 30 minutes while the app is open.
+// If the account was deleted or "Sign out everywhere" was used, the session ends.
+public class RevalidatingAuthStateProvider : RevalidatingServerAuthenticationStateProvider
 {
+    private readonly IServiceScopeFactory _scopes;
+
+    public RevalidatingAuthStateProvider(ILoggerFactory loggerFactory, IServiceScopeFactory scopes)
+        : base(loggerFactory)
+    {
+        _scopes = scopes;
+    }
+
     protected override TimeSpan RevalidationInterval => TimeSpan.FromMinutes(30);
 
     protected override async Task<bool> ValidateAuthenticationStateAsync(AuthenticationState state, CancellationToken ct)
     {
         var userId = state.User.UserId();
-        if (userId == Guid.Empty) return false;
-        await using var scope = scopes.CreateAsyncScope();
-        var profile = await scope.ServiceProvider.GetRequiredService<IUserRepository>().GetAsync(userId, ct);
-        return profile is not null && profile.SecurityStamp.ToString() == state.User.FindFirstValue(CdClaims.Stamp);
+        if (userId == Guid.Empty)
+            return false;
+
+        using var scope = _scopes.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+        var profile = await users.GetAsync(userId, ct);
+
+        return profile != null && profile.SecurityStamp.ToString() == state.User.FindFirstValue(CdClaims.Stamp);
     }
 }
 
-/// <summary>Validates the cookie against the database on normal HTTP requests too (static pages), at most every 30 minutes.</summary>
-public sealed class StampValidatingCookieEvents(IUserRepository users) : CookieAuthenticationEvents
+// The same check for normal page requests (sign-in, print and other static pages), at most every 30 minutes.
+public class StampValidatingCookieEvents : CookieAuthenticationEvents
 {
     private const string CheckedAt = "cd:checked";
+    private readonly IUserRepository _users;
+
+    public StampValidatingCookieEvents(IUserRepository users)
+    {
+        _users = users;
+    }
 
     public override async Task ValidatePrincipal(CookieValidatePrincipalContext context)
     {
-        var props = context.Properties;
-        if (props.Items.TryGetValue(CheckedAt, out var s) && long.TryParse(s, out var ticks)
-            && DateTimeOffset.UtcNow - new DateTimeOffset(ticks, TimeSpan.Zero) < TimeSpan.FromMinutes(30))
-            return;
+        var items = context.Properties.Items;
+        if (items.TryGetValue(CheckedAt, out var lastCheck) && long.TryParse(lastCheck, out var ticks))
+        {
+            var checkedAt = new DateTimeOffset(ticks, TimeSpan.Zero);
+            if (DateTimeOffset.UtcNow - checkedAt < TimeSpan.FromMinutes(30))
+                return;
+        }
 
         var userId = context.Principal?.UserId() ?? Guid.Empty;
-        var profile = userId == Guid.Empty ? null : await users.GetAsync(userId, context.HttpContext.RequestAborted);
-        if (profile is null || profile.SecurityStamp.ToString() != context.Principal!.FindFirstValue(CdClaims.Stamp))
+        UserProfile? profile = null;
+        if (userId != Guid.Empty)
+            profile = await _users.GetAsync(userId, context.HttpContext.RequestAborted);
+
+        if (profile == null || profile.SecurityStamp.ToString() != context.Principal!.FindFirstValue(CdClaims.Stamp))
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return;
         }
-        props.Items[CheckedAt] = DateTimeOffset.UtcNow.UtcTicks.ToString();
+
+        items[CheckedAt] = DateTimeOffset.UtcNow.UtcTicks.ToString();
         context.ShouldRenew = true;
     }
 }

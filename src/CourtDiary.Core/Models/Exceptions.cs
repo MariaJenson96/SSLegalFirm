@@ -1,9 +1,9 @@
 namespace CourtDiary.Core.Models;
 
-/// <summary>A rule broken in a stored procedure (THROW 50001 and up), with a message safe to show.</summary>
-public sealed class BusinessRuleException(int number, string message) : Exception(message)
+// Thrown when a stored procedure raises one of our errors (THROW 50001 and up).
+// The message is written for the user, so pages can show it as it is.
+public class BusinessRuleException : Exception
 {
-    public int Number { get; } = number;
     public const int NextDateNotAfterHearing = 50001;
     public const int InvalidCase = 50002;
     public const int CourtProblem = 50003;
@@ -20,9 +20,23 @@ public sealed class BusinessRuleException(int number, string message) : Exceptio
     public const int ConsentRequired = 50014;
     public const int AccountNotFound = 50015;
     public const int CaseClosed = 50016;
+
+    public int Number { get; }
+
+    public BusinessRuleException(int number, string message) : base(message)
+    {
+        Number = number;
+    }
 }
 
-/// <summary>The row's RowVersion no longer matches: it was changed in another tab or device.</summary>
-public sealed class ConcurrencyException(string message = "Changed in another tab, reload to continue.") : Exception(message);
+// Thrown when an update finds a different RowVersion (the row was saved somewhere else first).
+public class ConcurrencyException : Exception
+{
+    public ConcurrencyException() : base("Changed in another tab, reload to continue.")
+    {
+    }
 
-public sealed class NotFoundException(string message) : Exception(message);
+    public ConcurrencyException(string message) : base(message)
+    {
+    }
+}

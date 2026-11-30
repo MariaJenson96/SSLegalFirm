@@ -8,7 +8,7 @@
 
 <PageTitle>@(_d?.Case.DisplayNumber ?? "Case") · Court Diary</PageTitle>
 
-@if (_d is null)
+@if (_d == null)
 {
     <p class="cd-muted">@(_notFound ? "This case was not found." : "Loading…")</p>
 }
@@ -24,7 +24,7 @@ else
         </div>
         <CaseStatusBadge Status="c.Status" Next="c.NextHearingDate" Today="Today" />
         <div class="cd-actions">
-            @if (active && next is not null)
+            @if (active && next != null)
             {
                 <button type="button" class="btn-cd btn-cd-primary" @onclick="() => _record = next">Record proceedings</button>
             }
@@ -38,7 +38,7 @@ else
 
     @if (c.Status == CaseStatus.Disposed)
     {
-        <div class="cd-banner" role="note"><span class="cd-banner-text">Disposed on <strong class="cd-num">@Fmt(c.DisposalDate)</strong>@(c.Outcome is null ? "" : $": {c.Outcome}")</span></div>
+        <div class="cd-banner" role="note"><span class="cd-banner-text">Disposed on <strong class="cd-num">@Fmt(c.DisposalDate)</strong>@(c.Outcome == null ? "" : $": {c.Outcome}")</span></div>
     }
 
     <div class="row g-3">
@@ -46,7 +46,7 @@ else
             <section class="cd-card" aria-labelledby="h-info">
                 <h2 id="h-info">Details</h2>
                 <dl class="cd-dl">
-                    <dt>Next hearing</dt><dd class="cd-num"><strong>@Fmt(c.NextHearingDate)</strong>@(next?.Purpose is { } p ? $" · {p}" : "")</dd>
+                    <dt>Next hearing</dt><dd class="cd-num"><strong>@Fmt(c.NextHearingDate)</strong>@(next?.Purpose != null ? " · " + next.Purpose : "")</dd>
                     <dt>Stage</dt><dd>@(c.Stage ?? "—")</dd>
                     <dt>Case type</dt><dd>@(c.CaseType ?? "—")</dd>
                     <dt>CNR</dt><dd class="cd-num">@(c.Cnr ?? "—")</dd>
@@ -61,8 +61,8 @@ else
                 <dl class="cd-dl">
                     @foreach (var party in _d.Parties)
                     {
-                        <dt>@party.Role.Label()@(party.Side is { } s ? $" ({s.Label()})" : "")</dt>
-                        <dd>@party.Name @if (party.Phone is not null) { <text> · </text><a href="tel:@party.Phone" class="cd-num">@party.Phone</a> }</dd>
+                        <dt>@party.Role.Label()@(party.Side != null ? " (" + party.Side.Value.Label() + ")" : "")</dt>
+                        <dd>@party.Name @if (party.Phone != null) { <text> · </text><a href="tel:@party.Phone" class="cd-num">@party.Phone</a> }</dd>
                     }
                 </dl>
             </section>
@@ -86,7 +86,7 @@ else
                                 {
                                     <CdBadge Kind="@(h.Outcome == HearingOutcome.Disposed ? "disposed" : h.Outcome == HearingOutcome.Rescheduled ? "neutral" : "success")">@h.Outcome.Label()</CdBadge>
                                 }
-                                @if (h.Purpose is not null) { <span class="cd-muted">@h.Purpose</span> }
+                                @if (h.Purpose != null) { <span class="cd-muted">@h.Purpose</span> }
                             </div>
                             @if (!string.IsNullOrWhiteSpace(h.Proceedings)) { <div class="cd-pre cd-small" style="margin-top:4px">@h.Proceedings</div> }
                             @if (active && h.Outcome == HearingOutcome.Scheduled)
@@ -164,14 +164,16 @@ else
     </div>
 }
 
-@if (_record is { } r && _d is not null)
+@if (_record != null && _d != null)
 {
+    var r = _record;
     <RecordProceedingsDialog HearingId="r.HearingId" CaseId="_d.Case.CaseId" CaseNumber="@_d.Case.DisplayNumber" HearingDate="r.HearingDate"
                              RowVersion="r.RowVersion" Purpose="@(r.Purpose ?? _d.Case.Stage)" OnSaved="Recorded" OnClose="() => _record = null" />
 }
 
-@if (_move is { } m && _moveForm is not null)
+@if (_move != null && _moveForm != null)
 {
+    var m = _move;
     <CdModal Title="Postpone or advance" OnClose="() => _move = null">
         <ChildContent>
             <p class="cd-muted cd-small">Hearing on <span class="cd-num">@Fmt(m.HearingDate)</span>. The old date stays in the history as “Rescheduled”.</p>
@@ -191,7 +193,7 @@ else
     </CdModal>
 }
 
-@if (_schedule is not null)
+@if (_schedule != null)
 {
     <CdModal Title="Set next date" OnClose="() => _schedule = null">
         <ChildContent>
@@ -212,7 +214,7 @@ else
     </CdModal>
 }
 
-@if (_dispose is not null)
+@if (_dispose != null)
 {
     <CdModal Title="Mark disposed" OnClose="() => _dispose = null">
         <ChildContent>
@@ -237,7 +239,7 @@ else
     private CaseModel? _d;
     private bool _notFound;
     private string? _notes;
-    private IReadOnlyList<TaskItem> _tasks = [];
+    private List<TaskItem> _tasks = new();
     private TaskForm _task = new();
     private Hearing? _record, _move;
     private RescheduleForm? _moveForm, _schedule;
@@ -251,10 +253,20 @@ else
     private async Task LoadAsync()
     {
         _d = await CaseSvc.GetAsync(UserId, Id, Ct);
-        _notFound = _d is null;
+        _notFound = _d == null;
         _notes = _d?.Case.Notes;
-        _tasks = _d is null ? [] : await TaskSvc.ListAsync(UserId, TaskView.Open, Id, Ct);
-        _task = new TaskForm { CaseId = Id, DueDate = _d?.Case.NextHearingDate?.AddDays(-1) is { } dd && dd >= Today ? dd : Today };
+        if (_d == null)
+        {
+            _tasks = new();
+            return;
+        }
+        _tasks = await TaskSvc.ListAsync(UserId, TaskView.Open, Id, Ct);
+
+        // New tasks default to the day before the next hearing.
+        var dueDate = Today;
+        if (_d.Case.NextHearingDate != null && _d.Case.NextHearingDate.Value.AddDays(-1) >= Today)
+            dueDate = _d.Case.NextHearingDate.Value.AddDays(-1);
+        _task = new TaskForm { CaseId = Id, DueDate = dueDate };
     }
 
     private async Task Recorded(string message)

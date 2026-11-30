@@ -2,14 +2,14 @@
 @inject ToastService Toasts
 
 <div class="cd-toasts" role="status" aria-live="polite">
-    @foreach (var t in Toasts.Toasts.ToList())
+    @foreach (var t in Toasts.Toasts)
     {
         <div class="cd-toast @(t.Kind == ToastKind.Error ? "cd-toast-error" : "")" @key="t.Id">
-            <Icon Name="@(t.Kind switch { ToastKind.Error => "alert", ToastKind.Reminder => "bell", _ => "check" })" />
+            <Icon Name="@IconFor(t.Kind)" />
             <div class="cd-toast-body">
                 <div class="cd-toast-title">@t.Title</div>
-                @if (t.Message is not null) { <div class="cd-small">@t.Message</div> }
-                @if (t.Link is not null) { <a href="@t.Link" @onclick="() => Toasts.Dismiss(t.Id)">@t.LinkText</a> }
+                @if (t.Message != null) { <div class="cd-small">@t.Message</div> }
+                @if (t.Link != null) { <a href="@t.Link" @onclick="() => Toasts.Dismiss(t.Id)">@t.LinkText</a> }
             </div>
             <button type="button" aria-label="Dismiss" @onclick="() => Toasts.Dismiss(t.Id)"><Icon Name="close" Size="16" /></button>
         </div>
@@ -17,6 +17,13 @@
 </div>
 
 @code {
+    private static string IconFor(ToastKind kind)
+    {
+        if (kind == ToastKind.Error) return "alert";
+        if (kind == ToastKind.Reminder) return "bell";
+        return "check";
+    }
+
     protected override void OnInitialized() => Toasts.Changed += OnChanged;
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() => Toasts.Changed -= OnChanged;

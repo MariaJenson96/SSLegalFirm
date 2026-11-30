@@ -4,60 +4,107 @@ using CourtDiary.Core.Models;
 
 namespace CourtDiary.Core.Services;
 
-public sealed class HearingService(IHearingRepository hearings)
+public class HearingService
 {
-    public Task<IReadOnlyList<HearingListItem>> ListByDateAsync(Guid userId, DateOnly date, CancellationToken ct) =>
-        hearings.ListByDateAsync(userId, date, ct);
+    private readonly IHearingRepository _hearings;
 
-    public Task<IReadOnlyList<HearingListItem>> ListPendingAsync(Guid userId, CancellationToken ct) =>
-        hearings.ListPendingAsync(userId, ct);
-
-    /// <summary>Close the hearing, add the next one and update the case, in one transaction.</summary>
-    public Task RecordAsync(Guid userId, RecordProceedingsForm form, CancellationToken ct) =>
-        hearings.RecordProceedingsAsync(userId, form.ToCommand(), ct);
-
-    public Task RescheduleAsync(Guid userId, Guid hearingId, RescheduleForm form, byte[] rowVersion, CancellationToken ct) =>
-        hearings.RescheduleAsync(userId, hearingId, form.NewDate!.Value, form.Reason?.Trim(), rowVersion, ct);
-
-    public Task<int> BulkShiftAsync(Guid userId, BulkShiftForm form, CancellationToken ct) =>
-        hearings.BulkShiftAsync(userId, form.FromDate!.Value, form.ToDate!.Value, form.Reason?.Trim(), ct);
-
-    public Task ScheduleAsync(Guid userId, Guid caseId, DateOnly date, string? purpose, CancellationToken ct) =>
-        hearings.ScheduleAsync(userId, caseId, date, purpose, ct);
-
-    public static IReadOnlyList<CourtGroup<HearingListItem>> GroupByCourt(IEnumerable<HearingListItem> items) =>
-        items.GroupBy(h => h.CourtName)
-             .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-             .Select(g => new CourtGroup<HearingListItem>(g.Key, g.OrderBy(h => h.CaseNumber).ToList()))
-             .ToList();
-}
-
-public sealed class CalendarService(IHearingRepository hearings)
-{
-    public async Task<IReadOnlyList<CalendarCell>> MonthAsync(Guid userId, DateOnly anyDayInMonth, DateOnly today, CancellationToken ct)
+    public HearingService(IHearingRepository hearings)
     {
-        var first = new DateOnly(anyDayInMonth.Year, anyDayInMonth.Month, 1);
-        var counts = await hearings.MonthCountsAsync(userId, first, ct);
-        return BuildMonth(first, counts, today);
+        _hearings = hearings;
     }
 
-    /// <summary>Monday-first weeks covering the whole month; cells outside the month carry no counts.</summary>
-    public static IReadOnlyList<CalendarCell> BuildMonth(DateOnly monthStart, IEnumerable<CalendarDayCount> counts, DateOnly today)
+    public Task<List<HearingListItem>> ListByDateAsync(Guid userId, DateOnly date, CancellationToken ct)
     {
-        var first = new DateOnly(monthStart.Year, monthStart.Month, 1);
-        var byDate = counts.ToDictionary(c => c.Date);
-        var offset = ((int)first.DayOfWeek + 6) % 7;           // Monday = 0
-        var start = first.AddDays(-offset);
-        var last = first.AddMonths(1).AddDays(-1);
-        var cellCount = (int)Math.Ceiling((offset + last.Day) / 7.0) * 7;
-        var cells = new List<CalendarCell>(cellCount);
-        for (var i = 0; i < cellCount; i++)
+        return _hearings.ListByDateAsync(userId, date, ct);
+    }
+
+    public Task<List<HearingListItem>> ListPendingAsync(Guid userId, CancellationToken ct)
+    {
+        return _hearings.ListPendingAsync(userId, ct);
+    }
+
+    // Closes the hearing, adds the next one and updates the case (one transaction in the procedure).
+    public Task RecordAsync(Guid userId, RecordProceedingsForm form, CancellationToken ct)
+    {
+        return _hearings.RecordProceedingsAsync(userId, form.ToCommand(), ct);
+    }
+
+    public Task RescheduleAsync(Guid userId, Guid hearingId, RescheduleForm form, byte[] rowVersion, CancellationToken ct)
+    {
+        return _hearings.RescheduleAsync(userId, hearingId, form.NewDate!.Value, form.Reason?.Trim(), rowVersion, ct);
+    }
+
+    public Task<int> BulkShiftAsync(Guid userId, BulkShiftForm form, CancellationToken ct)
+    {
+        return _hearings.BulkShiftAsync(userId, form.FromDate!.Value, form.ToDate!.Value, form.Reason?.Trim(), ct);
+    }
+
+    public Task ScheduleAsync(Guid userId, Guid caseId, DateOnly date, string? purpose, CancellationToken ct)
+    {
+        return _hearings.ScheduleAsync(userId, caseId, date, purpose, ct);
+    }
+
+    public static List<CourtGroup> GroupByCourt(IEnumerable<HearingListItem> hearings)
+    {
+        var groups = new List<CourtGroup>();
+        foreach (var g in hearings.GroupBy(h => h.CourtName).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var d = start.AddDays(i);
-            var inMonth = d.Month == first.Month;
-            byDate.TryGetValue(d, out var c);
-            cells.Add(new CalendarCell(d, inMonth, d == today, d.DayOfWeek == DayOfWeek.Sunday,
-                inMonth ? c?.HearingCount ?? 0 : 0, inMonth ? c?.OpenCount ?? 0 : 0));
+            groups.Add(new CourtGroup
+            {
+                CourtName = g.Key,
+                Items = g.OrderBy(h => h.CaseNumber).ToList()
+            });
+        }
+        return groups;
+    }
+}
+
+public class CalendarService
+{
+    private readonly IHearingRepository _hearings;
+
+    public CalendarService(IHearingRepository hearings)
+    {
+        _hearings = hearings;
+    }
+
+    public async Task<List<CalendarCell>> MonthAsync(Guid userId, DateOnly anyDayInMonth, DateOnly today, CancellationToken ct)
+    {
+        var firstDay = new DateOnly(anyDayInMonth.Year, anyDayInMonth.Month, 1);
+        var counts = await _hearings.MonthCountsAsync(userId, firstDay, ct);
+        return BuildMonth(firstDay, counts, today);
+    }
+
+    // Builds full weeks (Monday to Sunday) that cover the month.
+    public static List<CalendarCell> BuildMonth(DateOnly month, List<CalendarDayCount> counts, DateOnly today)
+    {
+        var firstDay = new DateOnly(month.Year, month.Month, 1);
+        var lastDay = firstDay.AddMonths(1).AddDays(-1);
+
+        // How many days of the previous month to show before the 1st (Monday = 0).
+        int daysBefore = ((int)firstDay.DayOfWeek + 6) % 7;
+        int weeks = (int)Math.Ceiling((daysBefore + lastDay.Day) / 7.0);
+        var start = firstDay.AddDays(-daysBefore);
+
+        var cells = new List<CalendarCell>();
+        for (int i = 0; i < weeks * 7; i++)
+        {
+            var date = start.AddDays(i);
+            var cell = new CalendarCell
+            {
+                Date = date,
+                InMonth = date.Month == firstDay.Month,
+                IsToday = date == today,
+                IsSunday = date.DayOfWeek == DayOfWeek.Sunday
+            };
+
+            var count = counts.FirstOrDefault(c => c.Date == date);
+            if (cell.InMonth && count != null)
+            {
+                cell.HearingCount = count.HearingCount;
+                cell.OpenCount = count.OpenCount;
+            }
+            cells.Add(cell);
         }
         return cells;
     }

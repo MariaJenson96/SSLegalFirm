@@ -19,7 +19,7 @@
 </head>
 <body>
     <Routes @rendermode="PageRenderMode" />
-    @if (PageRenderMode is not null)
+    @if (PageRenderMode != null)
     {
         <ReconnectModal />
     }
@@ -31,8 +31,8 @@
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
 
-    // Sign-in, sign-out, print and legal pages are static ([ExcludeFromInteractiveRouting]): only a normal
-    // HTTP request can set or clear the auth cookie and print cleanly. Everything else is Interactive Server.
+    // Pages marked [ExcludeFromInteractiveRouting] (sign-in, sign-out, print, legal) are plain pages,
+    // because the sign-in cookie can only be set on a normal request. All other pages are interactive.
     private IComponentRenderMode? PageRenderMode =>
         HttpContext.AcceptsInteractiveRouting() ? new InteractiveServerRenderMode(prerender: false) : null;
 }

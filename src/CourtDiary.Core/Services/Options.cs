@@ -1,16 +1,17 @@
 namespace CourtDiary.Core.Services;
 
-public sealed class CourtDiaryOptions
+// Settings from the "CourtDiary" section of appsettings.json.
+public class CourtDiaryOptions
 {
     public const string Section = "CourtDiary";
 
-    /// <summary>Public address used in email links, for example https://app.courtdiary.in.</summary>
+    // Address used for links in emails.
     public string BaseUrl { get; set; } = "https://localhost:5001";
 
-    /// <summary>Version of the privacy notice users consent to at sign-up (max 10 characters).</summary>
+    // Version of the privacy notice that new users accept (max 10 characters).
     public string ConsentVersion { get; set; } = "2026-11";
 
-    /// <summary>Mobile numbers that are made Admin when they sign in.</summary>
+    // These mobile numbers become Admin when they sign in.
     public string[] AdminMobiles { get; set; } = [];
 
     public string GrievanceOfficer { get; set; } = "Grievance Officer, Court Diary";

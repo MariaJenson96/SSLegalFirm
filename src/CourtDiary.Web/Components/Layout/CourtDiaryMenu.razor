@@ -2,7 +2,6 @@
 @inject NavigationManager Nav
 @inject NotesState Notes
 
-@* Court Diary menu: top right of the top bar on every signed-in page (High Court, District Court, Notes). *@
 <div class="cd-diary">
     @if (_open)
     {
@@ -68,7 +67,7 @@
         else if (e.Key == "Escape") Close();
     }
 
-    // Arrow keys move between items, Enter opens one, Esc closes and returns focus to the button.
+    // Keyboard: arrow keys move, Enter opens, Esc closes.
     private void MenuKey(KeyboardEventArgs e)
     {
         switch (e.Key)

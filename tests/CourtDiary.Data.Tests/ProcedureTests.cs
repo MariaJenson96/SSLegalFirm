@@ -84,12 +84,12 @@ public class ProcedureTests(DatabaseFixture fx)
         var notes = new NoteRepository(fx.Db);
 
         Assert.Null(await cases.GetAsync(b.UserId, caseId, Ct));                          // guessing an ID returns nothing
-        Assert.Empty((await cases.ListAsync(b.UserId, new CaseQuery(Search: "WP 200"), Ct)).Items);
+        Assert.Empty((await cases.ListAsync(b.UserId, new CaseQuery { Search = "WP 200" }, Ct)).Items);
         Assert.Empty(await hearings.ListByDateAsync(b.UserId, TodayIst, Ct));
 
         var h = (await hearings.ListByDateAsync(a.UserId, TodayIst, Ct)).Single();
         var ex = await Assert.ThrowsAsync<BusinessRuleException>(() => hearings.RecordProceedingsAsync(b.UserId,
-            new RecordProceedings(h.HearingId, "x", HearingOutcome.Adjourned, TodayIst.AddDays(7), null, null, h.RowVersion), Ct));
+            Adjourn(h, "x", TodayIst.AddDays(7), null), Ct));
         Assert.Equal(BusinessRuleException.HearingNotFound, ex.Number);
 
         var noteId = await notes.SaveAsync(a.UserId, null, "private", null, Ct);
@@ -108,16 +108,16 @@ public class ProcedureTests(DatabaseFixture fx)
         var h = (await hearings.ListByDateAsync(u.UserId, TodayIst, Ct)).Single();
 
         var tooEarly = await Assert.ThrowsAsync<BusinessRuleException>(() => hearings.RecordProceedingsAsync(u.UserId,
-            new RecordProceedings(h.HearingId, "x", HearingOutcome.Adjourned, TodayIst, null, null, h.RowVersion), Ct));
+            Adjourn(h, "x", TodayIst, null), Ct));
         Assert.Equal(BusinessRuleException.NextDateNotAfterHearing, tooEarly.Number);
 
         var next = TodayIst.AddDays(14);
         await hearings.RecordProceedingsAsync(u.UserId,
-            new RecordProceedings(h.HearingId, "Counter filed", HearingOutcome.Adjourned, next, "Arguments", null, h.RowVersion), Ct);
+            Adjourn(h, "Counter filed", next, "Arguments"), Ct);
 
         // Same RowVersion again: changed in another tab.
         await Assert.ThrowsAsync<ConcurrencyException>(() => hearings.RecordProceedingsAsync(u.UserId,
-            new RecordProceedings(h.HearingId, "again", HearingOutcome.Adjourned, next, null, null, h.RowVersion), Ct));
+            Adjourn(h, "again", next, null), Ct));
 
         var d = (await new CaseRepository(fx.Db).GetAsync(u.UserId, caseId, Ct))!;
         Assert.Equal(next, d.Case.NextHearingDate);
@@ -225,6 +225,19 @@ public class ProcedureTests(DatabaseFixture fx)
         var mine = email.Sent.Where(m => m.To == "adv@example.com").ToList();
         Assert.Single(mine);
         Assert.Contains("WP 12/2026", mine[0].Html);
+    }
+
+    private static RecordProceedings Adjourn(HearingListItem h, string proceedings, DateOnly next, string? purpose)
+    {
+        return new RecordProceedings
+        {
+            HearingId = h.HearingId,
+            Proceedings = proceedings,
+            Outcome = HearingOutcome.Adjourned,
+            NextDate = next,
+            NextPurpose = purpose,
+            RowVersion = h.RowVersion
+        };
     }
 
     private sealed class FixedClock(DateTimeOffset now) : IClock { public DateTimeOffset UtcNow => now; }

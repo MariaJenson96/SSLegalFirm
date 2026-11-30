@@ -2,36 +2,56 @@ using System.Text.RegularExpressions;
 
 namespace CourtDiary.Core.Forms;
 
-public static partial class DateRules
+public static class DateRules
 {
-    /// <summary>The next date must be after the hearing date (error 50001 in the database).</summary>
-    public static string? NextDateError(DateOnly hearingDate, DateOnly? nextDate) =>
-        nextDate is null ? "Choose the next date."
-        : nextDate <= hearingDate ? "Next date must be after the hearing date."
-        : null;
-
-    /// <summary>Courts do not sit on Sundays: a warning, never a block.</summary>
-    public static string? SundayWarning(DateOnly? date) =>
-        date?.DayOfWeek == DayOfWeek.Sunday ? $"{date:dd MMM yyyy} is a Sunday. Check the date." : null;
-}
-
-public static partial class PhoneRules
-{
-    /// <summary>Normalises an Indian mobile number to 10 digits (drops +91, 0 and spaces).</summary>
-    public static string? NormaliseMobile(string? input)
+    public static string? NextDateError(DateOnly hearingDate, DateOnly? nextDate)
     {
-        if (string.IsNullOrWhiteSpace(input)) return null;
-        var digits = new string(input.Where(char.IsAsciiDigit).ToArray());
-        if (digits.Length == 12 && digits.StartsWith("91")) digits = digits[2..];
-        else if (digits.Length == 11 && digits.StartsWith('0')) digits = digits[1..];
-        return IndianMobile().IsMatch(digits) ? digits : null;
+        if (nextDate == null)
+            return "Choose the next date.";
+        if (nextDate <= hearingDate)
+            return "Next date must be after the hearing date.";
+        return null;
     }
 
-    public static bool IsPhone(string value) => AnyPhone().IsMatch(value.Trim());
+    // Courts do not sit on Sundays. We only warn, we do not block.
+    public static string? SundayWarning(DateOnly? date)
+    {
+        if (date != null && date.Value.DayOfWeek == DayOfWeek.Sunday)
+            return $"{date:dd MMM yyyy} is a Sunday. Check the date.";
+        return null;
+    }
+}
 
-    /// <summary>Masks a number for logs: ******3210.</summary>
-    public static string Mask(string mobile) => mobile.Length <= 4 ? "****" : new string('*', mobile.Length - 4) + mobile[^4..];
+public static class PhoneRules
+{
+    private static readonly Regex IndianMobile = new("^[6-9][0-9]{9}$");
+    private static readonly Regex AnyPhone = new(@"^\+?[0-9 \-]{6,15}$");
 
-    [GeneratedRegex("^[6-9][0-9]{9}$")] private static partial Regex IndianMobile();
-    [GeneratedRegex(@"^\+?[0-9 \-]{6,15}$")] private static partial Regex AnyPhone();
+    // Turns "+91 98765 43210" or "09876543210" into "9876543210". Returns null if it is not a valid mobile.
+    public static string? NormaliseMobile(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return null;
+
+        var digits = new string(input.Where(char.IsAsciiDigit).ToArray());
+        if (digits.Length == 12 && digits.StartsWith("91"))
+            digits = digits.Substring(2);
+        else if (digits.Length == 11 && digits.StartsWith("0"))
+            digits = digits.Substring(1);
+
+        return IndianMobile.IsMatch(digits) ? digits : null;
+    }
+
+    public static bool IsPhone(string value)
+    {
+        return AnyPhone.IsMatch(value.Trim());
+    }
+
+    // For logs: 9876543210 -> ******3210
+    public static string Mask(string mobile)
+    {
+        if (mobile.Length <= 4)
+            return "****";
+        return new string('*', mobile.Length - 4) + mobile.Substring(mobile.Length - 4);
+    }
 }

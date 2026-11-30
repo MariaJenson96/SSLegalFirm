@@ -102,7 +102,7 @@
     private void Recover() => _errorBoundary?.Recover();
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => _errorBoundary?.Recover();
 
-    // In-app alert with sound for task reminders while the app is open in a tab.
+    // Show task reminders as a toast and play the sound.
     private void OnReminder(DueReminder r)
     {
         if (r.UserId != _userId) return;
@@ -110,7 +110,7 @@
         {
             var when = IndiaTime.ToIst(r.DueAt).ToString("h:mm tt", CultureInfo.InvariantCulture);
             Toasts.Show(ToastKind.Reminder, r.Title,
-                $"{r.TaskType.Label()} · due {when}{(r.CaseNumber is null ? "" : " · " + r.CaseNumber)}",
+                $"{r.TaskType.Label()} · due {when}{(r.CaseNumber == null ? "" : " · " + r.CaseNumber)}",
                 link: "tasks", linkText: "Open tasks", seconds: 0);
             try { await JS.InvokeAsync<bool>("cd.sound.play", r.AlertSound); } catch (JSDisconnectedException) { }
         });

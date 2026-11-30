@@ -4,7 +4,7 @@
 
 <PageTitle>Sign out · Court Diary</PageTitle>
 
-@* Static page: only a normal HTTP request can clear the auth cookie. The sign-out buttons in the app post here. *@
+@* The sign-out buttons in the app post to this page. *@
 <div class="cd-auth-card">
     @if (_deleted)
     {
@@ -38,9 +38,9 @@
     protected override async Task OnInitializedAsync()
     {
         Input ??= new();
-        // After "Delete account": if the user no longer exists, drop the cookie straight away.
+        // After "Delete account" the user no longer exists, so remove the cookie.
         if (Deleted == 1 && HttpContext.User.Identity?.IsAuthenticated == true
-            && await Users.GetAsync(HttpContext.User.UserId(), HttpContext.RequestAborted) is null)
+            && await Users.GetAsync(HttpContext.User.UserId(), HttpContext.RequestAborted) == null)
         {
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             _deleted = true;
@@ -51,7 +51,7 @@
     {
         var userId = HttpContext.User.UserId();
         if ((Input.Everywhere || Input.Scope == "everywhere") && userId != Guid.Empty)
-            await Users.SignOutEverywhereAsync(userId, HttpContext.RequestAborted);   // new security stamp ends other sessions
+            await Users.SignOutEverywhereAsync(userId, HttpContext.RequestAborted);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         Nav.NavigateTo("/signin?signedOut=1", forceLoad: true);
     }

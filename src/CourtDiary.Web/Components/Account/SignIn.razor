@@ -10,7 +10,7 @@
     <p class="cd-muted">Your legal diary: cases, hearings, next dates and the 8:00 AM daily list.</p>
 
     @if (SignedOut == 1) { <div class="cd-alert-success" role="status">You are signed out.</div> }
-    @if (_error is not null) { <div class="cd-alert-error" role="alert">@_error</div> }
+    @if (_error != null) { <div class="cd-alert-error" role="alert">@_error</div> }
 
     <EditForm Model="Input" FormName="signin" OnValidSubmit="SendAsync" method="post" class="cd-form" Enhance="false">
         <DataAnnotationsValidator />
@@ -41,7 +41,13 @@
         try
         {
             var sent = await Auth.RequestOtpAsync(Input.Mobile, HttpContext.RequestAborted);
-            new OtpState(sent.Mobile, sent.IsNewUser, OtpState.SafeReturnUrl(ReturnUrl)).Write(HttpContext, DataProtection);
+            var state = new OtpState
+            {
+                Mobile = sent.Mobile,
+                IsNewUser = sent.IsNewUser,
+                ReturnUrl = OtpState.SafeReturnUrl(ReturnUrl)
+            };
+            state.Write(HttpContext, DataProtection);
             Nav.NavigateTo("/signin/verify");
         }
         catch (BusinessRuleException ex) { _error = ex.Message; }

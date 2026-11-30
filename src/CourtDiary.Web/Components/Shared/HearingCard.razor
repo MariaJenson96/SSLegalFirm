@@ -5,7 +5,7 @@
         <div>@Item.Parties</div>
         <div class="cd-meta">
             @if (ShowCourt) { @Item.CourtName<text> · </text> }
-            @(Item.Purpose ?? Item.Stage ?? "No purpose set")@(Item.JudgeName is null ? "" : " · " + Item.JudgeName)
+            @(Item.Purpose ?? Item.Stage ?? "No purpose set")@(Item.JudgeName == null ? "" : " · " + Item.JudgeName)
         </div>
     </div>
     <div class="cd-actions">

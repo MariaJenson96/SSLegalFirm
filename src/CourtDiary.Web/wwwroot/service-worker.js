@@ -1,5 +1,5 @@
-// Court Diary service worker: shows web push notifications (daily list and task reminders).
-// Every push shows a visible notification; Safari revokes permission from sites that push silently.
+// Shows push notifications (daily list and task reminders).
+// Always show a notification for a push, otherwise Safari turns notifications off for the site.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 

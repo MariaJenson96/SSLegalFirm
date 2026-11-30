@@ -2,40 +2,73 @@ namespace CourtDiary.Web.Infrastructure;
 
 public enum ToastKind { Info, Success, Error, Reminder }
 
-public sealed record Toast(Guid Id, ToastKind Kind, string Title, string? Message, string? Link, string? LinkText);
-
-/// <summary>Per-connection toast queue (black background, white text, gold icon).</summary>
-public sealed class ToastService
+public class Toast
 {
-    private readonly List<Toast> _toasts = [];
-    public IReadOnlyList<Toast> Toasts => _toasts;
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public ToastKind Kind { get; set; }
+    public string Title { get; set; } = "";
+    public string? Message { get; set; }
+    public string? Link { get; set; }
+    public string? LinkText { get; set; }
+}
+
+// Toast messages for one browser tab (one Blazor circuit).
+public class ToastService
+{
+    private readonly List<Toast> _toasts = new();
+
     public event Action? Changed;
 
-    public void Success(string title, string? message = null) => Show(ToastKind.Success, title, message);
-    public void Error(string title, string? message = null) => Show(ToastKind.Error, title, message, seconds: 8);
-    public void Info(string title, string? message = null) => Show(ToastKind.Info, title, message);
+    public List<Toast> Toasts
+    {
+        get { lock (_toasts) return _toasts.ToList(); }
+    }
 
+    public void Success(string title, string? message = null) => Show(ToastKind.Success, title, message);
+    public void Info(string title, string? message = null) => Show(ToastKind.Info, title, message);
+    public void Error(string title, string? message = null) => Show(ToastKind.Error, title, message, seconds: 8);
+
+    // seconds = 0 keeps the toast until the user closes it.
     public void Show(ToastKind kind, string title, string? message = null, string? link = null, string? linkText = null, int seconds = 5)
     {
-        var toast = new Toast(Guid.NewGuid(), kind, title, message, link, linkText);
-        lock (_toasts) _toasts.Add(toast);
+        var toast = new Toast { Kind = kind, Title = title, Message = message, Link = link, LinkText = linkText };
+        lock (_toasts)
+            _toasts.Add(toast);
         Changed?.Invoke();
+
         if (seconds > 0)
-            _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ => Dismiss(toast.Id), TaskScheduler.Default);
+            _ = HideLaterAsync(toast.Id, seconds);
     }
 
     public void Dismiss(Guid id)
     {
-        lock (_toasts) _toasts.RemoveAll(t => t.Id == id);
+        lock (_toasts)
+            _toasts.RemoveAll(t => t.Id == id);
         Changed?.Invoke();
+    }
+
+    private async Task HideLaterAsync(Guid id, int seconds)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(seconds));
+        Dismiss(id);
     }
 }
 
-/// <summary>Opens and closes the Notes popup hosted in MainLayout, from any page.</summary>
-public sealed class NotesState
+// Opens and closes the Notes popup from any page.
+public class NotesState
 {
     public bool IsOpen { get; private set; }
     public event Action? Changed;
-    public void Open() { IsOpen = true; Changed?.Invoke(); }
-    public void Close() { IsOpen = false; Changed?.Invoke(); }
+
+    public void Open()
+    {
+        IsOpen = true;
+        Changed?.Invoke();
+    }
+
+    public void Close()
+    {
+        IsOpen = false;
+        Changed?.Invoke();
+    }
 }

@@ -15,7 +15,7 @@ public enum PartyRole : byte { Client = 1, OppositeParty = 2, OpposingCounsel = 
 public enum PartySide : byte { Petitioner = 1, Respondent = 2 }
 public enum TaskType : byte { Filing = 1, BailApplication = 2, ClientMeeting = 3, Other = 9 }
 
-/// <summary>Cases page filter. Upcoming, Decided and Past match the Court Diary menu views.</summary>
+// Filters on the Cases page. Upcoming, Decided and Past are also used by the Court Diary menu.
 public enum CaseView : byte { All = 0, Upcoming = 1, Decided = 2, Past = 3, DateAwaited = 4, Archived = 5 }
 public enum TaskView : byte { Open = 0, DueToday = 1, Upcoming = 2, Done = 3 }
 public enum NotificationKind : byte { MorningDigest = 1, EveningDigest = 2, TaskReminder = 3 }

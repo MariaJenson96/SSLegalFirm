@@ -4,7 +4,7 @@
 @inject HearingService Hearings
 @inject Microsoft.Extensions.Options.IOptions<CourtDiaryOptions> Options
 
-@* Static, print-ready daily list: A4, black on white, one block per court. *@
+@* Daily list for printing on A4, one block per court. *@
 <PageTitle>Daily list @_date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) · Court Diary</PageTitle>
 
 <div class="cd-print">
@@ -22,7 +22,7 @@
             <div>@(_items?.Count ?? 0) @((_items?.Count ?? 0) == 1 ? "hearing" : "hearings")</div>
         </div>
     </header>
-    @if (_items is null || _items.Count == 0)
+    @if (_items == null || _items.Count == 0)
     {
         <p>No hearings on this day.</p>
     }
@@ -57,7 +57,7 @@
     [Parameter] public string Date { get; set; } = "";
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private DateOnly _date;
-    private IReadOnlyList<HearingListItem>? _items;
+    private List<HearingListItem>? _items;
 
     protected override async Task OnInitializedAsync()
     {

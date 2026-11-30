@@ -1,22 +1,22 @@
 @using System.Linq.Expressions
-@* Native date input styled with theme borders; Sunday dates show a warning line (not a block). *@
+@* Date input with a warning when the date is a Sunday. *@
 <div class="cd-field">
     <label for="@Id">@Label</label>
     <InputDate TValue="DateOnly?" id="@Id" class="form-control cd-num" Value="Value" ValueChanged="Changed"
                ValueExpression="ValueExpression" min="@Min?.ToString("yyyy-MM-dd")" />
-    @if (DateRules.SundayWarning(Value) is { } warning)
+    @if (DateRules.SundayWarning(Value) != null)
     {
-        <div class="cd-warning">@warning</div>
+        <div class="cd-warning">@DateRules.SundayWarning(Value)</div>
     }
     @if (!string.IsNullOrEmpty(Error))
     {
         <div class="cd-error" role="alert">@Error</div>
     }
-    @if (ValueExpression is not null)
+    @if (ValueExpression != null)
     {
         <ValidationMessage For="ValueExpression" />
     }
-    @if (Hint is not null)
+    @if (Hint != null)
     {
         <div class="cd-hint">@Hint</div>
     }

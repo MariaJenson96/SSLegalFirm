@@ -1,5 +1,4 @@
-// Court Diary browser helpers, called from Blazor components through JS interop.
-// No inline scripts anywhere: the Content-Security-Policy allows script-src 'self' only.
+// Browser helpers called from the Blazor components.
 (() => {
   "use strict";
 
@@ -9,7 +8,7 @@
     remove(k) { try { localStorage.removeItem(k); } catch { } }
   };
 
-  // ---- Sounds: browsers only allow audio after the user has interacted with the page.
+  // Browsers only play sound after the user has clicked or typed on the page.
   let audioUnlocked = false;
   const audioCache = {};
   const unlock = () => { audioUnlocked = true; };
@@ -29,7 +28,7 @@
   }
 
   window.cd = {
-    // CSV export without a download endpoint: the component streams bytes over the circuit.
+    // Turns the bytes sent from Blazor into a file download.
     async download(fileName, contentType, streamRef) {
       const buffer = await streamRef.arrayBuffer();
       const url = URL.createObjectURL(new Blob([buffer], { type: contentType }));
@@ -67,7 +66,7 @@
         const sub = reg && await reg.pushManager.getSubscription();
         return sub ? sub.endpoint : null;
       },
-      // Must run from a user tap: iOS only shows the permission prompt in response to a user action.
+      // Call this from a button click: iPhone only asks for permission after a tap.
       async subscribe(publicKey) {
         if (!window.cd.push.supported()) return { error: "unsupported" };
         const permission = await Notification.requestPermission();
@@ -89,7 +88,7 @@
     }
   };
 
-  // ---- Keyboard shortcuts (desktop): N = new case, / = search, Ctrl+S = save in an open dialog.
+  // Keyboard shortcuts: N = new case, / = search, Ctrl+S = save in an open dialog.
   document.addEventListener("keydown", e => {
     const t = e.target;
     const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -108,13 +107,13 @@
     }
   });
 
-  // ---- Print buttons on the static print page.
+  // Print button on the print page.
   document.addEventListener("click", e => {
     const p = e.target.closest && e.target.closest("[data-print]");
     if (p) { e.preventDefault(); window.print(); }
   });
 
-  // Register the service worker early so the app is installable (PWA).
+  // The service worker lets the app be installed and receive push notifications.
   if ("serviceWorker" in navigator && window.isSecureContext) {
     window.addEventListener("load", () => navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch(() => { }));
   }

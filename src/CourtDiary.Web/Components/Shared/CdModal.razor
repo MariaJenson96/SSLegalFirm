@@ -6,7 +6,7 @@
             <button type="button" class="cd-icon-btn" aria-label="Close" @onclick="OnClose"><Icon Name="close" /></button>
         </div>
         <div class="cd-modal-body">@ChildContent</div>
-        @if (Footer is not null)
+        @if (Footer != null)
         {
             <div class="cd-modal-foot">@Footer</div>
         }

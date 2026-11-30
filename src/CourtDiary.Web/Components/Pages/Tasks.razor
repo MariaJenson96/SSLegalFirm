@@ -18,13 +18,13 @@
     }
 </nav>
 
-@if (_tasks is null)
+@if (_tasks == null)
 {
     <p class="cd-muted">Loading…</p>
 }
 else if (_tasks.Count == 0)
 {
-    <div class="cd-empty">@(_view switch { TaskView.Done => "No finished tasks yet.", TaskView.Upcoming => "Nothing upcoming.", _ => "Nothing due today. Well done." })</div>
+    <div class="cd-empty">@EmptyText</div>
 }
 else
 {
@@ -38,7 +38,7 @@ else
                 <label for="tk-@t.TaskId" style="font-weight:600;@(t.Done ? "text-decoration:line-through" : "")">@t.Title</label>
                 <div class="cd-muted cd-small">
                     @t.TaskType.Label() · <span class="cd-num">@due.ToString("ddd dd MMM yyyy, h:mm tt", CultureInfo.InvariantCulture)</span>
-                    @if (t.CaseNumber is not null) { <text> · </text><a href="cases/@t.CaseId">@t.CaseNumber</a> }
+                    @if (t.CaseNumber != null) { <text> · </text><a href="cases/@t.CaseId">@t.CaseNumber</a> }
                 </div>
             </div>
             @if (!t.Done && IndiaTime.Today(t.DueAt) < Today) { <CdBadge Kind="pending">Overdue</CdBadge> }
@@ -51,9 +51,9 @@ else
     }
 }
 
-@if (_form is not null)
+@if (_form != null)
 {
-    <CdModal Title="@(_form.TaskId is null ? "New task" : "Edit task")" OnClose="() => _form = null">
+    <CdModal Title="@(_form.TaskId == null ? "New task" : "Edit task")" OnClose="() => _form = null">
         <ChildContent>
             <EditForm id="task-form" Model="_form" OnValidSubmit="Save" class="cd-form">
                 <DataAnnotationsValidator />
@@ -95,9 +95,19 @@ else
 
 @code {
     private TaskView _view = TaskView.DueToday;
-    private IReadOnlyList<TaskItem>? _tasks;
-    private IReadOnlyList<CaseListItem> _cases = [];
+    private List<TaskItem>? _tasks;
+    private List<CaseListItem> _cases = new();
     private TaskForm? _form;
+
+    private string EmptyText
+    {
+        get
+        {
+            if (_view == TaskView.Done) return "No finished tasks yet.";
+            if (_view == TaskView.Upcoming) return "Nothing upcoming.";
+            return "Nothing due today. Well done.";
+        }
+    }
 
     protected override async Task OnUserReadyAsync() => await LoadAsync();
 
@@ -108,7 +118,10 @@ else
     private async Task EnsureCasesAsync()
     {
         if (_cases.Count == 0)
-            _cases = (await CaseSvc.ListAsync(UserId, new CaseQuery(CaseView.All, PageSize: 200), Ct)).Items;
+            {
+            var result = await CaseSvc.ListAsync(UserId, new CaseQuery { View = CaseView.All, PageSize = 200 }, Ct);
+            _cases = result.Items;
+        }
     }
 
     private async Task NewTask()

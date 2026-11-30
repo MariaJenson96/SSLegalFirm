@@ -3,7 +3,7 @@
 @inherits AppComponentBase
 @inject CaseService CaseSvc
 
-@* One component serves both Court Diary menu routes; it passes court level 1 or 2 to CaseService. *@
+@* Used for both Court Diary menu pages: High Court and District Court. *@
 <PageTitle>@Level.Label() · Court Diary</PageTitle>
 
 <div class="cd-page-head">
@@ -37,12 +37,11 @@
     private CourtLevel Level => Nav.Uri.Contains("/court-diary/high-court", StringComparison.OrdinalIgnoreCase)
         ? CourtLevel.HighCourt : CourtLevel.DistrictCourt;
     private CourtLevel? _loadedLevel;
-    private CaseView _view = CaseView.Upcoming;   // the list opens on Upcoming, sorted by next date
+    private CaseView _view = CaseView.Upcoming;
     private string? _search;
     private PagedResult<CaseListItem>? _result;
 
-    // Both routes use this one component with no route parameters, so moving between them does not set
-    // parameters again; react to the location instead.
+    // Going from High Court to District Court keeps the same page, so reload when the address changes.
     protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>

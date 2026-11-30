@@ -10,7 +10,7 @@
     @if (!IsNew) { <div class="cd-actions"><a class="btn-cd btn-cd-secondary" href="cases/@Id">Back to case</a></div> }
 </div>
 
-@if (_form is null || _edit is null)
+@if (_form == null || _edit == null)
 {
     <p class="cd-muted">Loading…</p>
 }
@@ -128,7 +128,7 @@ else
     </EditForm>
 }
 
-@if (_addCourt is not null)
+@if (_addCourt != null)
 {
     <CdModal Title="Add a court" OnClose="() => _addCourt = null">
         <ChildContent>
@@ -161,10 +161,10 @@ else
 
 @code {
     [Parameter] public Guid? Id { get; set; }
-    private bool IsNew => Id is null;
+    private bool IsNew => Id == null;
     private CaseForm? _form;
     private EditContext? _edit;
-    private IReadOnlyList<Court> _courts = [];
+    private List<Court> _courts = new();
     private CourtForm? _addCourt;
     private bool _saving;
 
@@ -178,7 +178,7 @@ else
         else
         {
             var detail = await CaseSvc.GetAsync(UserId, Id!.Value, Ct);
-            if (detail is null) { Nav.NavigateTo("not-found"); return; }
+            if (detail == null) { Nav.NavigateTo("not-found"); return; }
             _form = CaseForm.FromDetail(detail);
         }
         _edit = new EditContext(_form);

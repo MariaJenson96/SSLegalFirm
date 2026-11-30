@@ -78,7 +78,7 @@
     [Parameter, EditorRequired] public Guid CaseId { get; set; }
     [Parameter] public string CaseNumber { get; set; } = "";
     [Parameter] public DateOnly HearingDate { get; set; }
-    [Parameter] public byte[] RowVersion { get; set; } = [];
+    [Parameter] public byte[] RowVersion { get; set; } = Array.Empty<byte>();
     [Parameter] public string? Purpose { get; set; }
     [Parameter] public EventCallback<string> OnSaved { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
@@ -111,11 +111,16 @@
         try
         {
             var json = await JS.InvokeAsync<string?>("cd.draft.load", DraftKey);
-            if (json is not null && JsonSerializer.Deserialize<Draft>(json) is { } d)
+            var draft = json == null ? null : JsonSerializer.Deserialize<Draft>(json);
+            if (draft != null)
             {
-                _form.Proceedings = d.Proceedings; _form.Outcome = d.Outcome; _form.NextDate = d.NextDate;
-                _form.NextPurpose = d.NextPurpose; _form.DisposalOutcome = d.DisposalOutcome;
-                _restored = true; _lastDraft = json;
+                _form.Proceedings = draft.Proceedings;
+                _form.Outcome = draft.Outcome;
+                _form.NextDate = draft.NextDate;
+                _form.NextPurpose = draft.NextPurpose;
+                _form.DisposalOutcome = draft.DisposalOutcome;
+                _restored = true;
+                _lastDraft = json;
                 StateHasChanged();
             }
             await JS.InvokeVoidAsync("cd.focus", "#proc-text");
@@ -124,7 +129,7 @@
         _ = SaveDraftLoopAsync();
     }
 
-    // Saves a draft to browser storage every 5 seconds, so a dropped connection loses nothing.
+    // Save a draft every 5 seconds in case the connection drops.
     private async Task SaveDraftLoopAsync()
     {
         _timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
@@ -132,7 +137,15 @@
         {
             while (await _timer.WaitForNextTickAsync())
             {
-                var json = JsonSerializer.Serialize(new Draft(_form.Proceedings, _form.Outcome, _form.NextDate, _form.NextPurpose, _form.DisposalOutcome));
+                var draft = new Draft
+                {
+                    Proceedings = _form.Proceedings,
+                    Outcome = _form.Outcome,
+                    NextDate = _form.NextDate,
+                    NextPurpose = _form.NextPurpose,
+                    DisposalOutcome = _form.DisposalOutcome
+                };
+                var json = JsonSerializer.Serialize(draft);
                 if (json == _lastDraft) continue;
                 _lastDraft = json;
                 await InvokeAsync(() => JS.InvokeVoidAsync("cd.draft.save", DraftKey, json).AsTask());
@@ -157,15 +170,15 @@
         }
         catch (BusinessRuleException ex) when (ex.Number == BusinessRuleException.NextDateNotAfterHearing)
         {
-            _dateError = ex.Message;   // shown under the date field
+            _dateError = ex.Message;
         }
         catch (BusinessRuleException ex) { Toasts.Error(ex.Message); }
         catch (ConcurrencyException)
         {
-            // Reload the hearing, keep the typed text, let the user save again.
+            // Someone saved this hearing in another tab. Get the new version but keep what the user typed.
             var detail = await Cases.GetAsync(_userId, CaseId, CancellationToken.None);
             var h = detail?.Hearings.FirstOrDefault(x => x.HearingId == HearingId);
-            if (h is null || h.Outcome != HearingOutcome.Scheduled)
+            if (h == null || h.Outcome != HearingOutcome.Scheduled)
                 Toasts.Error("This hearing was already recorded in another tab.", "Close this dialog to see the latest.");
             else
             {
@@ -189,5 +202,13 @@
         return ValueTask.CompletedTask;
     }
 
-    private sealed record Draft(string? Proceedings, HearingOutcome Outcome, DateOnly? NextDate, string? NextPurpose, string? DisposalOutcome);
+    // What we keep in browser storage while the user is typing.
+    private class Draft
+    {
+        public string? Proceedings { get; set; }
+        public HearingOutcome Outcome { get; set; }
+        public DateOnly? NextDate { get; set; }
+        public string? NextPurpose { get; set; }
+        public string? DisposalOutcome { get; set; }
+    }
 }

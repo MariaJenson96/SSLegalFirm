@@ -5,7 +5,7 @@ namespace CourtDiary.Data;
 
 public static class DependencyInjection
 {
-    /// <summary>Repositories are stateless: each call opens and closes its own pooled connection.</summary>
+    // Repositories keep no state (each call opens its own connection), so singletons are fine.
     public static IServiceCollection AddCourtDiaryData(this IServiceCollection services)
     {
         services.AddSingleton<SqlConnectionFactory>();

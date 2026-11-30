@@ -3,7 +3,7 @@ using CourtDiary.Core.Models;
 
 namespace CourtDiary.Core.Forms;
 
-// EditForm models. The same rules are repeated in the stored procedures, which own every data change.
+// Form models for EditForm. The stored procedures check the same rules again.
 
 public sealed class CaseForm : IValidatableObject
 {
@@ -26,7 +26,7 @@ public sealed class CaseForm : IValidatableObject
     [StringLength(100)] public string? Stage { get; set; }
     public DateOnly? FilingDate { get; set; }
 
-    /// <summary>Only used when creating a case: adds the first scheduled hearing.</summary>
+    // Only used for a new case: it adds the first hearing.
     public DateOnly? NextHearingDate { get; set; }
 
     public List<PartyForm> Parties { get; set; } = [];
@@ -43,23 +43,27 @@ public sealed class CaseForm : IValidatableObject
                 yield return r;
     }
 
-    public static CaseForm FromDetail(CaseDetail d) => new()
+    public static CaseForm FromDetail(CaseDetail d)
     {
-        CaseId = d.Case.CaseId,
-        CourtId = d.Case.CourtId,
-        CaseNumber = d.Case.CaseNumber,
-        CaseYear = d.Case.CaseYear,
-        Cnr = d.Case.Cnr,
-        CaseType = d.Case.CaseType,
-        JudgeName = d.Case.JudgeName,
-        Stage = d.Case.Stage,
-        FilingDate = d.Case.FilingDate,
-        RowVersion = d.Case.RowVersion,
-        Parties = d.Parties.Select(p => new PartyForm
+        var form = new CaseForm
         {
-            PartyId = p.PartyId, Role = p.Role, Name = p.Name, Phone = p.Phone, Side = p.Side
-        }).ToList()
-    };
+            CaseId = d.Case.CaseId,
+            CourtId = d.Case.CourtId,
+            CaseNumber = d.Case.CaseNumber,
+            CaseYear = d.Case.CaseYear,
+            Cnr = d.Case.Cnr,
+            CaseType = d.Case.CaseType,
+            JudgeName = d.Case.JudgeName,
+            Stage = d.Case.Stage,
+            FilingDate = d.Case.FilingDate,
+            RowVersion = d.Case.RowVersion
+        };
+        foreach (var p in d.Parties)
+        {
+            form.Parties.Add(new PartyForm { PartyId = p.PartyId, Role = p.Role, Name = p.Name, Phone = p.Phone, Side = p.Side });
+        }
+        return form;
+    }
 }
 
 public sealed class PartyForm
@@ -70,7 +74,7 @@ public sealed class PartyForm
     public string? Phone { get; set; }
     public PartySide? Side { get; set; }
 
-    /// <summary>An empty row in the form; it is dropped on save.</summary>
+    // An empty row in the form. It is ignored when saving.
     public bool IsBlank => string.IsNullOrWhiteSpace(Name) && string.IsNullOrWhiteSpace(Phone);
 
     public IEnumerable<ValidationResult> Validate()
@@ -110,8 +114,19 @@ public sealed class RecordProceedingsForm : IValidatableObject
         }
     }
 
-    public RecordProceedings ToCommand() => new(HearingId, Proceedings?.Trim(), Outcome,
-        Outcome == HearingOutcome.Disposed ? null : NextDate, NextPurpose?.Trim(), DisposalOutcome?.Trim(), RowVersion);
+    public RecordProceedings ToCommand()
+    {
+        return new RecordProceedings
+        {
+            HearingId = HearingId,
+            Proceedings = Proceedings?.Trim(),
+            Outcome = Outcome,
+            NextDate = Outcome == HearingOutcome.Disposed ? null : NextDate,
+            NextPurpose = NextPurpose?.Trim(),
+            DisposalOutcome = DisposalOutcome?.Trim(),
+            RowVersion = RowVersion
+        };
+    }
 }
 
 public sealed class TaskForm
@@ -144,11 +159,18 @@ public sealed class ProfileForm
     [StringLength(400)] public string? ChamberAddress { get; set; }
     public byte[] RowVersion { get; set; } = [];
 
-    public static ProfileForm From(UserProfile p) => new()
+    public static ProfileForm From(UserProfile p)
     {
-        FullName = p.FullName, Email = p.Email, EnrolmentNo = p.EnrolmentNo,
-        PrimaryCourts = p.PrimaryCourts, ChamberAddress = p.ChamberAddress, RowVersion = p.RowVersion
-    };
+        return new ProfileForm
+        {
+            FullName = p.FullName,
+            Email = p.Email,
+            EnrolmentNo = p.EnrolmentNo,
+            PrimaryCourts = p.PrimaryCourts,
+            ChamberAddress = p.ChamberAddress,
+            RowVersion = p.RowVersion
+        };
+    }
 }
 
 public sealed class SettingsForm
@@ -163,11 +185,19 @@ public sealed class SettingsForm
 
     public static readonly string[] Sounds = ["chime", "bell", "none"];
 
-    public static SettingsForm From(UserProfile p) => new()
+    public static SettingsForm From(UserProfile p)
     {
-        DigestTime = p.DigestTime, EmailDigest = p.EmailDigest, PushDigest = p.PushDigest,
-        EveningDigest = p.EveningDigest, EveningTime = p.EveningTime, AlertSound = p.AlertSound, RowVersion = p.RowVersion
-    };
+        return new SettingsForm
+        {
+            DigestTime = p.DigestTime,
+            EmailDigest = p.EmailDigest,
+            PushDigest = p.PushDigest,
+            EveningDigest = p.EveningDigest,
+            EveningTime = p.EveningTime,
+            AlertSound = p.AlertSound,
+            RowVersion = p.RowVersion
+        };
+    }
 }
 
 public sealed class CourtForm

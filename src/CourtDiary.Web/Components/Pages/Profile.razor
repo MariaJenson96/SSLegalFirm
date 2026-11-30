@@ -8,7 +8,7 @@
 
 <div class="cd-page-head"><h1 tabindex="-1">Profile</h1><div class="cd-sub cd-num">Signed in as @User.FindFirst(System.Security.Claims.ClaimTypes.MobilePhone)?.Value</div></div>
 
-@if (_profileForm is null || _settingsForm is null)
+@if (_profileForm == null || _settingsForm == null)
 {
     <p class="cd-muted">Loading…</p>
 }
@@ -131,7 +131,7 @@ else
     private async Task LoadAsync()
     {
         var p = await ProfileSvc.GetAsync(UserId, Ct);
-        if (p is null) return;
+        if (p == null) return;
         _profileForm = ProfileForm.From(p);
         _settingsForm = SettingsForm.From(p);
     }
@@ -151,7 +151,7 @@ else
             _permission = await JS.InvokeAsync<string>("cd.push.permission");
             _iosNeedsInstall = !_pushSupported && await JS.InvokeAsync<bool>("cd.push.isIos") && !await JS.InvokeAsync<bool>("cd.push.isStandalone");
             var endpoint = _pushSupported ? await JS.InvokeAsync<string?>("cd.push.current") : null;
-            var mine = endpoint is not null && (await ProfileSvc.ListPushSubscriptionsAsync(UserId, Ct)).Any(s => s.Endpoint == endpoint);
+            var mine = endpoint != null && (await ProfileSvc.ListPushSubscriptionsAsync(UserId, Ct)).Any(s => s.Endpoint == endpoint);
             _pushOn = mine && _permission == "granted";
         }
         catch (JSException) { _pushSupported = false; }
@@ -169,20 +169,35 @@ else
 
     private async Task PlaySound() => await JS.InvokeAsync<bool>("cd.sound.play", _settingsForm!.AlertSound);
 
-    // Turning on push without an API: JS subscribes, returns the subscription, and the component saves it.
+    // The browser subscribes in JavaScript and we save the subscription.
     private async Task TurnOnPush()
     {
         try
         {
             var result = await JS.InvokeAsync<PushJs>("cd.push.subscribe", Push.PublicKey);
-            if (result.Error is not null || result.Endpoint is null)
+            if (result.Error != null || result.Endpoint == null)
             {
                 Toasts.Error(result.Error == "denied" ? "Notifications were blocked." : "Notifications were not turned on.");
             }
             else
             {
-                await ProfileSvc.SavePushSubscriptionAsync(UserId, new PushSubscriptionInfo(result.Endpoint, result.P256dh!, result.Auth!, result.UserAgent), Ct);
-                await Push.SendToUserAsync(UserId, new PushMessage("Notifications are on", "You will get task reminders and the daily list here.", "/", "welcome"), Ct);
+                var subscription = new PushSubscriptionInfo
+                {
+                    Endpoint = result.Endpoint,
+                    P256dh = result.P256dh!,
+                    Auth = result.Auth!,
+                    UserAgent = result.UserAgent
+                };
+                await ProfileSvc.SavePushSubscriptionAsync(UserId, subscription, Ct);
+
+                var welcome = new PushMessage
+                {
+                    Title = "Notifications are on",
+                    Body = "You will get task reminders and the daily list here.",
+                    Url = "/",
+                    Tag = "welcome"
+                };
+                await Push.SendToUserAsync(UserId, welcome, Ct);
                 Toasts.Success("Notifications are on");
             }
         }
@@ -193,12 +208,12 @@ else
     private async Task TurnOffPush()
     {
         var endpoint = await JS.InvokeAsync<string?>("cd.push.unsubscribe");
-        if (endpoint is not null) await ProfileSvc.RemovePushSubscriptionAsync(UserId, endpoint, Ct);
+        if (endpoint != null) await ProfileSvc.RemovePushSubscriptionAsync(UserId, endpoint, Ct);
         Toasts.Info("Notifications turned off for this browser");
         await RefreshPushStateAsync();
     }
 
-    // File download without an endpoint: CSV is streamed to the browser through DotNetStreamReference.
+    // Build the CSV in memory and hand it to the browser as a download.
     private async Task ExportCsv()
     {
         _exporting = true;
@@ -217,8 +232,16 @@ else
     private async Task DeleteAccount()
     {
         if (await TryAsync(() => ProfileSvc.DeleteAccountAsync(UserId, Ct)))
-            Nav.NavigateTo("signout?deleted=1", forceLoad: true);   // the static sign-out page clears the cookie
+            Nav.NavigateTo("signout?deleted=1", forceLoad: true);
     }
 
-    private sealed record PushJs(string? Endpoint, string? P256dh, string? Auth, string? UserAgent, string? Error);
+    // What cd.push.subscribe returns from JavaScript.
+    private class PushJs
+    {
+        public string? Endpoint { get; set; }
+        public string? P256dh { get; set; }
+        public string? Auth { get; set; }
+        public string? UserAgent { get; set; }
+        public string? Error { get; set; }
+    }
 }

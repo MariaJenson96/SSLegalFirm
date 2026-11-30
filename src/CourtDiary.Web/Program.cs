@@ -12,53 +12,68 @@ using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
-var appData = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
+var appDataFolder = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
 
-// ---- UI: Blazor Web App, Interactive Server render mode (no Web API, no EF Core).
+// Blazor (Interactive Server)
 builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents(o => o.DetailedErrors = builder.Environment.IsDevelopment());
+    .AddInteractiveServerComponents(options => options.DetailedErrors = builder.Environment.IsDevelopment());
 
-// ---- Authentication: mobile number + OTP, then an auth cookie. Own Users table, no ASP.NET Core Identity.
+// Sign-in cookie. Users sign in with mobile number + OTP (see Components/Account).
 builder.Services.AddScoped<StampValidatingCookieEvents>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(o =>
+    .AddCookie(options =>
     {
-        o.Cookie.Name = "cd_auth";
-        o.Cookie.HttpOnly = true;
-        o.Cookie.SameSite = SameSiteMode.Lax;
-        o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-        o.ExpireTimeSpan = TimeSpan.FromDays(30);
-        o.SlidingExpiration = true;
-        o.LoginPath = "/signin";
-        o.LogoutPath = "/signout";
-        o.AccessDeniedPath = "/";
-        o.ReturnUrlParameter = "returnUrl";
-        o.EventsType = typeof(StampValidatingCookieEvents);
+        options.Cookie.Name = "cd_auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromDays(30);
+        options.SlidingExpiration = true;
+        options.LoginPath = "/signin";
+        options.LogoutPath = "/signout";
+        options.AccessDeniedPath = "/";
+        options.ReturnUrlParameter = "returnUrl";
+        options.EventsType = typeof(StampValidatingCookieEvents);
     });
+
 builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(CdClaims.AdminPolicy, p => p.RequireRole(CdClaims.AdminRole));
+    .AddPolicy(CdClaims.AdminPolicy, policy => policy.RequireRole(CdClaims.AdminRole));
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<AuthenticationStateProvider, RevalidatingAuthStateProvider>();
 
-// Cookies stay valid across restarts and instances. In Azure, persist to Blob Storage and protect with Key Vault
-// (Azure.Extensions.AspNetCore.DataProtection.Blobs / .Keys); locally, a folder.
+// Keys that protect the cookie. Saved to a folder so users stay signed in after a restart.
+// With more than one server, store them in Azure Blob Storage instead.
+var keysFolder = config["DataProtection:KeysPath"] ?? Path.Combine(appDataFolder, "keys");
 builder.Services.AddDataProtection()
     .SetApplicationName("CourtDiary")
-    .PersistKeysToFileSystem(new DirectoryInfo(config["DataProtection:KeysPath"] ?? Path.Combine(appData, "keys")));
+    .PersistKeysToFileSystem(new DirectoryInfo(keysFolder));
 
-// ---- Abuse protection: sign-in posts are rate limited per IP (OTP per number is limited in the database).
-builder.Services.AddRateLimiter(o =>
+// Limit sign-in form posts to 20 per IP address every 10 minutes.
+builder.Services.AddRateLimiter(options =>
 {
-    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.StartsWithSegments("/signin")
-            ? RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 })
-            : RateLimitPartition.GetNoLimiter("none"));
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        bool isSignInPost = HttpMethods.IsPost(context.Request.Method) && context.Request.Path.StartsWithSegments("/signin");
+        if (!isSignInPost)
+            return RateLimitPartition.GetNoLimiter("none");
+
+        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(10),
+            QueueLimit = 0
+        });
+    });
 });
 
-// ---- Data (ADO.NET + stored procedures) and Core services.
+// Database access (repositories call stored procedures)
 builder.Services.AddCourtDiaryData();
+
+// Services
 builder.Services.Configure<CourtDiaryOptions>(config.GetSection(CourtDiaryOptions.Section));
 builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddScoped<AuthService>();
@@ -72,7 +87,7 @@ builder.Services.AddScoped<PushService>();
 builder.Services.AddScoped<DigestService>();
 builder.Services.AddScoped<ReminderService>();
 
-// ---- Outbound channels.
+// SMS, email and push
 builder.Services.AddSingleton(config.GetSection("Email").Get<EmailOptions>() ?? new EmailOptions());
 builder.Services.AddSingleton(config.GetSection("Push").Get<PushOptions>() ?? new PushOptions());
 builder.Services.AddSingleton<ISmsSender, DevSmsSender>();
@@ -81,14 +96,14 @@ builder.Services.AddSingleton<IPushSender, WebPushSender>();
 builder.Services.AddSingleton<ReminderHub>();
 builder.Services.AddSingleton<IReminderNotifier>(sp => sp.GetRequiredService<ReminderHub>());
 
-// ---- Per-connection UI state.
+// One per browser tab
 builder.Services.AddScoped<ToastService>();
 builder.Services.AddScoped<NotesState>();
 
-// ---- Background jobs.
-var jobs = config.GetSection("Jobs").Get<JobOptions>() ?? new JobOptions();
-builder.Services.AddSingleton(jobs);
-if (jobs.Enabled)
+// Background jobs
+var jobOptions = config.GetSection("Jobs").Get<JobOptions>() ?? new JobOptions();
+builder.Services.AddSingleton(jobOptions);
+if (jobOptions.Enabled)
 {
     builder.Services.AddHostedService<DigestJob>();
     builder.Services.AddHostedService<TaskReminderJob>();
@@ -96,6 +111,7 @@ if (jobs.Enabled)
 }
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+
 if (!string.IsNullOrWhiteSpace(config["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
     builder.Services.AddApplicationInsightsTelemetry();
 
@@ -106,6 +122,7 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
+
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -116,10 +133,11 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapHealthChecks("/health").AllowAnonymous();
-
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.Run();
 
-public partial class Program;
+public partial class Program
+{
+}

@@ -7,13 +7,11 @@ using Microsoft.AspNetCore.Components.Authorization;
 
 namespace CourtDiary.Web.Components.Shared;
 
-/// <summary>
-/// Base for signed-in pages: resolves the UserId from the auth state (never from the URL), gives each page a
-/// CancellationToken that is cancelled when the user leaves, and turns business errors into toasts.
-/// </summary>
+// Base class for the signed-in pages.
+// Gives every page the user id, a cancellation token for when the user leaves, and error toasts.
 public abstract class AppComponentBase : ComponentBase, IDisposable
 {
-    private readonly CancellationTokenSource _cts = new();
+    private readonly CancellationTokenSource _cts = new CancellationTokenSource();
 
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
     [Inject] protected ToastService Toasts { get; set; } = default!;
@@ -22,41 +20,62 @@ public abstract class AppComponentBase : ComponentBase, IDisposable
 
     protected CancellationToken Ct => _cts.Token;
     protected Guid UserId { get; private set; }
-    protected ClaimsPrincipal User { get; private set; } = new();
+    protected ClaimsPrincipal User { get; private set; } = new ClaimsPrincipal();
     protected DateOnly Today => Clock.TodayIst;
     protected bool IsAdmin => User.IsInRole(CdClaims.AdminRole);
 
     protected override async Task OnInitializedAsync()
     {
-        User = (await AuthState).User;
+        var state = await AuthState;
+        User = state.User;
         UserId = User.UserId();
         await OnUserReadyAsync();
     }
 
-    protected virtual Task OnUserReadyAsync() => Task.CompletedTask;
+    // Pages override this to load their data.
+    protected virtual Task OnUserReadyAsync()
+    {
+        return Task.CompletedTask;
+    }
 
-    /// <summary>Runs an action; business-rule and concurrency errors become an error toast.</summary>
+    // Runs a save/delete action. If the database rejects it, show the message as a toast.
     protected async Task<bool> TryAsync(Func<Task> action, string? successMessage = null)
     {
         try
         {
             await action();
-            if (successMessage is not null) Toasts.Success(successMessage);
+            if (successMessage != null)
+                Toasts.Success(successMessage);
             return true;
         }
-        catch (BusinessRuleException ex) { Toasts.Error(ex.Message); }
-        catch (ConcurrencyException ex) { Toasts.Error(ex.Message); }
-        catch (OperationCanceledException) when (Ct.IsCancellationRequested) { }
+        catch (BusinessRuleException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        catch (ConcurrencyException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        catch (OperationCanceledException) when (Ct.IsCancellationRequested)
+        {
+            // The user left the page.
+        }
         return false;
     }
 
-    protected static string Fmt(DateOnly? d) => d?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "—";
-    protected static string FmtLong(DateOnly d) => d.ToString("dddd, dd MMMM yyyy", CultureInfo.InvariantCulture);
+    protected static string Fmt(DateOnly? date)
+    {
+        return date == null ? "—" : date.Value.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+    }
+
+    protected static string FmtLong(DateOnly date)
+    {
+        return date.ToString("dddd, dd MMMM yyyy", CultureInfo.InvariantCulture);
+    }
 
     public virtual void Dispose()
     {
         _cts.Cancel();
         _cts.Dispose();
-        GC.SuppressFinalize(this);
     }
 }

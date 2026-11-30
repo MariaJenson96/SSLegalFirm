@@ -3,7 +3,7 @@
     case CaseStatus.Disposed: <CdBadge Kind="disposed">Disposed</CdBadge> break;
     case CaseStatus.Archived: <CdBadge Kind="neutral">Archived</CdBadge> break;
     default:
-        if (Next is null) { <CdBadge Kind="pending">Date awaited</CdBadge> }
+        if (Next == null) { <CdBadge Kind="pending">Date awaited</CdBadge> }
         else if (Next == Today) { <CdBadge Kind="today">Today</CdBadge> }
         else if (Next < Today) { <CdBadge Kind="pending">Pending</CdBadge> }
         else { <CdBadge Kind="neutral">Upcoming</CdBadge> }
