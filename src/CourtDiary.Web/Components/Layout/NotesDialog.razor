@@ -1,0 +1,211 @@
+@using System.Text.Json
+@implements IDisposable
+@inject NotesState State
+@inject NoteService Notes
+@inject ToastService Toasts
+@inject IJSRuntime JS
+
+@* Global notes popup: opens over any page from the Court Diary menu, private to the signed-in advocate.
+   Text is plain: shown exactly as typed (pre-wrap, HTML-encoded by Blazor), any language, up to 10,000 characters. *@
+@if (State.IsOpen)
+{
+    <CdModal Title="Notes" Wide="true" FullOnPhone="true" OnClose="RequestClose">
+        <ChildContent>
+            <div class="cd-notes">
+                <div class="cd-notes-list">
+                    @if (_list is null)
+                    {
+                        <p class="cd-muted cd-small">Loading…</p>
+                    }
+                    else if (_list.Count == 0)
+                    {
+                        <p class="cd-muted cd-small">No notes yet. Type on the right and press Save.</p>
+                    }
+                    else
+                    {
+                        <ul aria-label="Saved notes, newest first">
+                            @foreach (var n in _list)
+                            {
+                                <li>
+                                    <button type="button" class="@(n.NoteId == _noteId ? "active" : "")" @onclick="() => Select(n.NoteId)"
+                                            aria-current="@(n.NoteId == _noteId ? "true" : null)">
+                                        <div class="cd-note-first">@n.FirstLine</div>
+                                        <div class="cd-note-time cd-num">@Local(n.UpdatedAt)</div>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+                <div>
+                    @if (_restored)
+                    {
+                        <div class="cd-alert-success cd-small">Your unsaved draft was restored.</div>
+                    }
+                    <label for="cd-note-text" class="sr-only">Note text</label>
+                    <textarea id="cd-note-text" class="cd-note-text" maxlength="@NoteService.MaxLength" spellcheck="true"
+                              placeholder="Type anything: case points, reminders, addresses… (any language)"
+                              @bind="Body" @bind:event="oninput"></textarea>
+                    <div class="cd-note-counter @(Body.Length > NoteService.MaxLength ? "cd-over" : "")" aria-live="polite">
+                        @Body.Length.ToString("N0", CultureInfo.InvariantCulture) / @NoteService.MaxLength.ToString("N0", CultureInfo.InvariantCulture)
+                    </div>
+                    @if (_error is not null) { <div class="cd-error" role="alert">@_error</div> }
+                </div>
+            </div>
+        </ChildContent>
+        <Footer>
+            @if (_noteId is not null)
+            {
+                <button type="button" class="btn-cd btn-cd-danger" style="margin-right:auto" @onclick="Delete">Delete</button>
+            }
+            <button type="button" class="btn-cd btn-cd-secondary" @onclick="NewNote"><Icon Name="plus" Size="16" /> New note</button>
+            <button type="button" class="btn-cd btn-cd-primary" @onclick="Save" disabled="@_saving" data-ctrl-s
+                    title="Save (Ctrl+S)">@(_saving ? "Saving…" : "Save")</button>
+        </Footer>
+    </CdModal>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    private Guid _userId;
+    private IReadOnlyList<NoteSummary>? _list;
+    private Guid? _noteId;
+    private byte[]? _rowVersion;
+    private string _body = "", _savedBody = "";
+    private string? _error, _lastDraft;
+    private bool _saving, _restored, _justOpened;
+    private PeriodicTimer? _timer;
+
+    private string Body { get => _body; set { _body = value ?? ""; _error = null; } }
+    private bool Dirty => _body != _savedBody;
+    private string DraftKey => $"note:{_userId}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = (await AuthState).User.UserId();
+        State.Changed += OnStateChanged;
+    }
+
+    private void OnStateChanged() => _ = InvokeAsync(async () =>
+    {
+        if (State.IsOpen) { _justOpened = true; await LoadListAsync(); }
+        StateHasChanged();
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_justOpened) return;
+        _justOpened = false;
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("cd.draft.load", DraftKey);
+            if (json is not null && JsonSerializer.Deserialize<Draft>(json) is { } d && !string.IsNullOrEmpty(d.Body))
+            {
+                if (d.NoteId is { } id && await Notes.GetAsync(_userId, id, CancellationToken.None) is { } n)
+                {
+                    _noteId = n.NoteId; _rowVersion = n.RowVersion; _savedBody = n.Body;
+                }
+                _body = d.Body; _restored = true; _lastDraft = json;
+                StateHasChanged();
+            }
+            await JS.InvokeVoidAsync("cd.focus", "#cd-note-text");
+        }
+        catch (JSDisconnectedException) { }
+        _timer?.Dispose();
+        _ = DraftLoopAsync();
+    }
+
+    // A draft is kept in browser storage every 5 seconds, so a dropped connection loses nothing.
+    private async Task DraftLoopAsync()
+    {
+        var timer = _timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync())
+            {
+                var json = Dirty ? JsonSerializer.Serialize(new Draft(_noteId, _body)) : null;
+                if (json == _lastDraft) continue;
+                _lastDraft = json;
+                await InvokeAsync(() => json is null
+                    ? JS.InvokeVoidAsync("cd.draft.clear", DraftKey).AsTask()
+                    : JS.InvokeVoidAsync("cd.draft.save", DraftKey, json).AsTask());
+            }
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException) { }
+    }
+
+    private async Task LoadListAsync() => _list = await Notes.ListAsync(_userId, CancellationToken.None);
+
+    private async Task<bool> ConfirmDiscardAsync() =>
+        !Dirty || await JS.InvokeAsync<bool>("cd.confirm", "Discard changes?");
+
+    private async Task Select(Guid id)
+    {
+        if (id == _noteId || !await ConfirmDiscardAsync()) return;
+        var n = await Notes.GetAsync(_userId, id, CancellationToken.None);
+        if (n is null) { Toasts.Error("That note no longer exists."); await LoadListAsync(); return; }
+        _noteId = n.NoteId; _rowVersion = n.RowVersion; _body = _savedBody = n.Body; _restored = false; _error = null;
+    }
+
+    private async Task NewNote()
+    {
+        if (!await ConfirmDiscardAsync()) return;
+        _noteId = null; _rowVersion = null; _body = _savedBody = ""; _restored = false; _error = null;
+        await JS.InvokeVoidAsync("cd.focus", "#cd-note-text");
+    }
+
+    private async Task Save()
+    {
+        _error = NoteService.Validate(_body);
+        if (_error is not null) return;
+        _saving = true;
+        try
+        {
+            var id = await Notes.SaveAsync(_userId, _noteId, _body, _rowVersion, CancellationToken.None);
+            var saved = await Notes.GetAsync(_userId, id, CancellationToken.None);
+            _noteId = id; _rowVersion = saved?.RowVersion; _savedBody = _body; _restored = false;
+            _lastDraft = null;
+            await JS.InvokeVoidAsync("cd.draft.clear", DraftKey);
+            await LoadListAsync();
+            Toasts.Success("Note saved");
+        }
+        catch (BusinessRuleException ex) { _error = ex.Message; }
+        catch (ConcurrencyException ex) { _error = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    private async Task Delete()
+    {
+        if (_noteId is not { } id || !await JS.InvokeAsync<bool>("cd.confirm", "Delete this note? This cannot be undone from the app.")) return;
+        try
+        {
+            await Notes.DeleteAsync(_userId, id, CancellationToken.None);
+            _noteId = null; _rowVersion = null; _body = _savedBody = "";
+            await JS.InvokeVoidAsync("cd.draft.clear", DraftKey);
+            await LoadListAsync();
+            Toasts.Success("Note deleted");
+        }
+        catch (BusinessRuleException ex) { Toasts.Error(ex.Message); }
+    }
+
+    // Closing returns the user to exactly where they were.
+    private async Task RequestClose()
+    {
+        if (!await ConfirmDiscardAsync()) return;
+        _timer?.Dispose();
+        if (Dirty) await JS.InvokeVoidAsync("cd.draft.clear", DraftKey);
+        _body = _savedBody; _restored = false; _error = null;
+        State.Close();
+    }
+
+    private static string Local(DateTime utc) =>
+        IndiaTime.ToIst(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc))).ToString("dd MMM yyyy, h:mm tt", CultureInfo.InvariantCulture);
+
+    public void Dispose()
+    {
+        State.Changed -= OnStateChanged;
+        _timer?.Dispose();
+    }
+
+    private sealed record Draft(Guid? NoteId, string Body);
+}

@@ -1,0 +1,100 @@
+@implements IDisposable
+@inject NavigationManager Nav
+@inject NotesState Notes
+
+@* Court Diary menu: top right of the top bar on every signed-in page (High Court, District Court, Notes). *@
+<div class="cd-diary">
+    @if (_open)
+    {
+        <div style="position:fixed;inset:0;z-index:50" @onclick="Close"></div>
+    }
+    <button @ref="_button" type="button" class="cd-diary-btn" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")"
+            aria-controls="cd-diary-menu" @onclick="Toggle" @onkeydown="ButtonKey">
+        Court Diary <Icon Name="chevron-down" Size="16" />
+    </button>
+    @if (_open)
+    {
+        <div id="cd-diary-menu" class="cd-diary-menu" role="menu" aria-label="Court Diary" @onkeydown="MenuKey">
+            <a @ref="_items[0]" role="menuitem" tabindex="-1" href="court-diary/high-court" class="@Active("court-diary/high-court")" @onclick="Close">
+                <Icon Name="high-court" /> High Court
+            </a>
+            <a @ref="_items[1]" role="menuitem" tabindex="-1" href="court-diary/district-court" class="@Active("court-diary/district-court")" @onclick="Close">
+                <Icon Name="district" /> District Court
+            </a>
+            <hr role="separator" />
+            <button @ref="_items[2]" role="menuitem" tabindex="-1" type="button" @onclick="OpenNotes">
+                <Icon Name="notes" /> Notes
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    private bool _open;
+    private int _index;
+    private ElementReference _button;
+    private readonly ElementReference[] _items = new ElementReference[3];
+    private bool _focusPending;
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    private string Active(string path) => Nav.ToBaseRelativePath(Nav.Uri).StartsWith(path, StringComparison.OrdinalIgnoreCase) ? "active" : "";
+
+    private void Toggle() { if (_open) Close(); else OpenAt(0); }
+
+    private void OpenAt(int index)
+    {
+        _open = true;
+        _index = index;
+        _focusPending = true;
+    }
+
+    private void Close()
+    {
+        if (!_open) return;
+        _open = false;
+        _ = _button.FocusAsync();
+    }
+
+    private void OpenNotes()
+    {
+        _open = false;
+        Notes.Open();
+    }
+
+    private void ButtonKey(KeyboardEventArgs e)
+    {
+        if (e.Key is "ArrowDown" or "ArrowUp") OpenAt(e.Key == "ArrowDown" ? 0 : 2);
+        else if (e.Key == "Escape") Close();
+    }
+
+    // Arrow keys move between items, Enter opens one, Esc closes and returns focus to the button.
+    private void MenuKey(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown": _index = (_index + 1) % 3; _focusPending = true; break;
+            case "ArrowUp": _index = (_index + 2) % 3; _focusPending = true; break;
+            case "Home": _index = 0; _focusPending = true; break;
+            case "End": _index = 2; _focusPending = true; break;
+            case "Escape": Close(); break;
+            case "Tab": _open = false; break;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_open && _focusPending)
+        {
+            _focusPending = false;
+            try { await _items[_index].FocusAsync(); } catch (InvalidOperationException) { }
+        }
+    }
+
+    private void OnLocationChanged(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (_open) { _open = false; InvokeAsync(StateHasChanged); }
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

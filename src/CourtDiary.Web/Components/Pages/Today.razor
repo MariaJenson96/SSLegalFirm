@@ -1,0 +1,162 @@
+@page "/"
+@inherits AppComponentBase
+@inject HearingService Hearings
+@inject TaskService Tasks
+@inject PushService Push
+@inject IJSRuntime JS
+
+<PageTitle>Today · Court Diary</PageTitle>
+
+<div class="cd-page-head">
+    <h1 tabindex="-1">Today</h1>
+    <div class="cd-actions">
+        <a class="btn-cd btn-cd-secondary" href="print/day/@Today.ToString("yyyy-MM-dd")" target="_blank" rel="noopener">
+            <Icon Name="print" Size="18" /> Print list
+        </a>
+        <a class="btn-cd btn-cd-primary" href="cases/new"><Icon Name="plus" Size="18" /> New case</a>
+    </div>
+    <div class="cd-sub cd-num">@FmtLong(Today)</div>
+</div>
+
+@if (_pushOff)
+{
+    <div class="cd-banner cd-banner-dark" role="note">
+        <Icon Name="bell" />
+        <span class="cd-banner-text">Notifications are off on this device, so task reminders and the 8:00 AM list can be missed.</span>
+        <a href="profile#notifications" class="btn-cd btn-cd-primary btn-cd-sm">Turn on</a>
+    </div>
+}
+
+@if (_hearings is null)
+{
+    <p class="cd-muted">Loading…</p>
+}
+else
+{
+    <div class="cd-stats">
+        <a class="cd-stat cd-stat-accent" href="#hearings"><div class="cd-stat-num">@_hearings.Count</div><div class="cd-stat-label">Hearings today</div></a>
+        <a class="cd-stat" href="#hearings"><div class="cd-stat-num">@_hearings.Count(h => !h.IsRecorded)</div><div class="cd-stat-label">Still to record</div></a>
+        <a class="cd-stat" href="#pending"><div class="cd-stat-num">@(_pending?.Count ?? 0)</div><div class="cd-stat-label">Pending matters</div></a>
+        <a class="cd-stat" href="#tasks"><div class="cd-stat-num">@(_tasks?.Count ?? 0)</div><div class="cd-stat-label">Tasks due</div></a>
+    </div>
+
+    @if (_pending is { Count: > 0 })
+    {
+        <div class="cd-banner" role="note">
+            <Icon Name="alert" />
+            <span class="cd-banner-text"><strong>@_pending.Count pending @(_pending.Count == 1 ? "matter" : "matters")</strong>:
+                past dates with no proceedings entered.</span>
+            <a href="#pending">Review</a>
+        </div>
+    }
+
+    <section id="hearings" aria-labelledby="h-today">
+        <h2 id="h-today" class="sr-only">Today's hearings by court</h2>
+        @if (_hearings.Count == 0)
+        {
+            <div class="cd-empty">No hearings today. <a href="cases">See all cases</a> or <a href="calendar">open the calendar</a>.</div>
+        }
+        @foreach (var g in HearingService.GroupByCourt(_hearings))
+        {
+            <div class="cd-court-group">
+                <h2>@g.CourtName <span class="cd-count" aria-label="@g.Items.Count hearings">@g.Items.Count</span></h2>
+                @foreach (var h in g.Items)
+                {
+                    <HearingCard Item="h" OnRecord="OpenRecord" />
+                }
+            </div>
+        }
+    </section>
+
+    @if (_pending is { Count: > 0 })
+    {
+        <section id="pending" class="cd-court-group" aria-labelledby="h-pending">
+            <h2 id="h-pending">Pending matters <span class="cd-count">@_pending.Count</span></h2>
+            <p class="cd-muted cd-small">Past hearing dates with no proceedings entered. Record what happened to set the next date.</p>
+            @foreach (var h in _pending)
+            {
+                <HearingCard Item="h" ShowDate="true" ShowCourt="true" Pending="true" OnRecord="OpenRecord" />
+            }
+        </section>
+    }
+
+    <section id="tasks" class="cd-court-group" aria-labelledby="h-tasks">
+        <h2 id="h-tasks">Tasks due today and overdue <span class="cd-count">@(_tasks?.Count ?? 0)</span></h2>
+        @if (_tasks is { Count: 0 })
+        {
+            <p class="cd-muted">Nothing due. <a href="tasks">Add a task</a></p>
+        }
+        else if (_tasks is not null)
+        {
+            @foreach (var t in _tasks)
+            {
+                <div class="cd-card" style="display:flex;gap:12px;align-items:center">
+                    <input type="checkbox" class="form-check-input" id="t-@t.TaskId" @onchange="() => Complete(t)" aria-label="Mark @t.Title done" />
+                    <label for="t-@t.TaskId" style="flex:1">
+                        <strong>@t.Title</strong>
+                        <div class="cd-muted cd-small">
+                            @t.TaskType.Label() · <span class="cd-num">@IndiaTime.ToIst(t.DueAt).ToString("dd MMM, h:mm tt", CultureInfo.InvariantCulture)</span>
+                            @if (t.CaseNumber is not null) { <text> · </text><a href="cases/@t.CaseId">@t.CaseNumber</a> }
+                        </div>
+                    </label>
+                    @if (IndiaTime.Today(t.DueAt) < Today) { <CdBadge Kind="pending">Overdue</CdBadge> }
+                </div>
+            }
+        }
+    </section>
+}
+
+@if (_recording is { } r)
+{
+    <RecordProceedingsDialog HearingId="r.HearingId" CaseId="r.CaseId" CaseNumber="@r.DisplayNumber" HearingDate="r.HearingDate"
+                             RowVersion="r.RowVersion" Purpose="@(r.Purpose ?? r.Stage)" OnSaved="Recorded" OnClose="() => _recording = null" />
+}
+
+@code {
+    private IReadOnlyList<HearingListItem>? _hearings, _pending;
+    private IReadOnlyList<TaskItem>? _tasks;
+    private HearingListItem? _recording;
+    private bool _pushOff;
+
+    protected override Task OnUserReadyAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var today = Hearings.ListByDateAsync(UserId, Today, Ct);
+        var pending = Hearings.ListPendingAsync(UserId, Ct);
+        var tasks = Tasks.ListAsync(UserId, TaskView.DueToday, null, Ct);
+        _hearings = await today;
+        _pending = await pending;
+        _tasks = await tasks;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !Push.IsConfigured) return;
+        try
+        {
+            var supported = await JS.InvokeAsync<bool>("cd.push.supported");
+            var endpoint = supported ? await JS.InvokeAsync<string?>("cd.push.current") : null;
+            var permission = await JS.InvokeAsync<string>("cd.push.permission");
+            _pushOff = endpoint is null && permission != "denied" && (supported || await JS.InvokeAsync<bool>("cd.push.isIos"));
+            if (_pushOff) StateHasChanged();
+        }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void OpenRecord(HearingListItem h) => _recording = h;
+
+    private async Task Recorded(string message)
+    {
+        _recording = null;
+        Toasts.Success(message);
+        await LoadAsync();
+    }
+
+    private async Task Complete(TaskItem t)
+    {
+        if (await TryAsync(() => Tasks.CompleteAsync(UserId, t.TaskId, true, Ct), "Task done"))
+            _tasks = await Tasks.ListAsync(UserId, TaskView.DueToday, null, Ct);
+    }
+}

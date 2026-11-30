@@ -1,0 +1,153 @@
+@page "/tasks"
+@inherits AppComponentBase
+@inject TaskService TaskSvc
+@inject CaseService CaseSvc
+@inject IJSRuntime JS
+
+<PageTitle>Tasks · Court Diary</PageTitle>
+
+<div class="cd-page-head">
+    <h1 tabindex="-1">Tasks</h1>
+    <div class="cd-actions"><button type="button" class="btn-cd btn-cd-primary" @onclick="NewTask"><Icon Name="plus" Size="18" /> New task</button></div>
+</div>
+
+<nav class="cd-tabs" aria-label="Task filters">
+    @foreach (var (v, label) in new[] { (TaskView.DueToday, "Due today"), (TaskView.Upcoming, "Upcoming"), (TaskView.Done, "Done") })
+    {
+        <button type="button" class="@(_view == v ? "active" : "")" aria-pressed="@(_view == v ? "true" : "false")" @onclick="() => SetView(v)">@label</button>
+    }
+</nav>
+
+@if (_tasks is null)
+{
+    <p class="cd-muted">Loading…</p>
+}
+else if (_tasks.Count == 0)
+{
+    <div class="cd-empty">@(_view switch { TaskView.Done => "No finished tasks yet.", TaskView.Upcoming => "Nothing upcoming.", _ => "Nothing due today. Well done." })</div>
+}
+else
+{
+    @foreach (var t in _tasks)
+    {
+        var due = IndiaTime.ToIst(t.DueAt);
+        <div class="cd-card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <input type="checkbox" class="form-check-input" id="tk-@t.TaskId" checked="@t.Done" @onchange="() => Toggle(t)"
+                   aria-label="@(t.Done ? "Mark not done" : "Mark done"): @t.Title" />
+            <div style="flex:1 1 220px">
+                <label for="tk-@t.TaskId" style="font-weight:600;@(t.Done ? "text-decoration:line-through" : "")">@t.Title</label>
+                <div class="cd-muted cd-small">
+                    @t.TaskType.Label() · <span class="cd-num">@due.ToString("ddd dd MMM yyyy, h:mm tt", CultureInfo.InvariantCulture)</span>
+                    @if (t.CaseNumber is not null) { <text> · </text><a href="cases/@t.CaseId">@t.CaseNumber</a> }
+                </div>
+            </div>
+            @if (!t.Done && IndiaTime.Today(t.DueAt) < Today) { <CdBadge Kind="pending">Overdue</CdBadge> }
+            else if (!t.Done && IndiaTime.Today(t.DueAt) == Today) { <CdBadge Kind="today">Today</CdBadge> }
+            <div class="cd-actions">
+                @if (!t.Done) { <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => Edit(t)">Edit</button> }
+                <button type="button" class="btn-cd btn-cd-danger btn-cd-sm" @onclick="() => Delete(t)" aria-label="Delete @t.Title">Delete</button>
+            </div>
+        </div>
+    }
+}
+
+@if (_form is not null)
+{
+    <CdModal Title="@(_form.TaskId is null ? "New task" : "Edit task")" OnClose="() => _form = null">
+        <ChildContent>
+            <EditForm id="task-form" Model="_form" OnValidSubmit="Save" class="cd-form">
+                <DataAnnotationsValidator />
+                <div class="cd-field">
+                    <label for="tf-title">Title *</label>
+                    <InputText id="tf-title" class="form-control" @bind-Value="_form.Title" maxlength="200" />
+                    <ValidationMessage For="() => _form.Title" />
+                </div>
+                <div class="cd-form-grid">
+                    <div class="cd-field">
+                        <label for="tf-type">Type</label>
+                        <InputSelect id="tf-type" class="form-select" @bind-Value="_form.TaskType">
+                            @foreach (var tt in Enum.GetValues<TaskType>()) { <option value="@tt">@tt.Label()</option> }
+                        </InputSelect>
+                    </div>
+                    <div class="cd-field">
+                        <label for="tf-case">Linked case</label>
+                        <InputSelect id="tf-case" class="form-select" @bind-Value="_form.CaseId">
+                            <option value="">None</option>
+                            @foreach (var c in _cases) { <option value="@c.CaseId">@c.DisplayNumber · @c.Parties</option> }
+                        </InputSelect>
+                    </div>
+                    <CdDateField Id="tf-date" Label="Due date *" @bind-Value="_form.DueDate" />
+                    <div class="cd-field">
+                        <label for="tf-time">Due time (IST) *</label>
+                        <InputDate Type="InputDateType.Time" id="tf-time" class="form-control" @bind-Value="_form.DueTime" />
+                        <ValidationMessage For="() => _form.DueTime" />
+                    </div>
+                </div>
+                <p class="cd-muted cd-small" style="margin:0">You get a reminder at the due time: a push notification, and an alert with sound if the app is open.</p>
+            </EditForm>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn-cd btn-cd-secondary" @onclick="() => _form = null">Cancel</button>
+            <button type="submit" form="task-form" class="btn-cd btn-cd-primary" data-ctrl-s>Save task</button>
+        </Footer>
+    </CdModal>
+}
+
+@code {
+    private TaskView _view = TaskView.DueToday;
+    private IReadOnlyList<TaskItem>? _tasks;
+    private IReadOnlyList<CaseListItem> _cases = [];
+    private TaskForm? _form;
+
+    protected override async Task OnUserReadyAsync() => await LoadAsync();
+
+    private async Task LoadAsync() => _tasks = await TaskSvc.ListAsync(UserId, _view, null, Ct);
+
+    private async Task SetView(TaskView v) { _view = v; _tasks = null; await LoadAsync(); }
+
+    private async Task EnsureCasesAsync()
+    {
+        if (_cases.Count == 0)
+            _cases = (await CaseSvc.ListAsync(UserId, new CaseQuery(CaseView.All, PageSize: 200), Ct)).Items;
+    }
+
+    private async Task NewTask()
+    {
+        await EnsureCasesAsync();
+        var now = IndiaTime.ToIst(Clock.UtcNow);
+        _form = new TaskForm { DueDate = Today, DueTime = new TimeOnly(Math.Min(now.Hour + 1, 23), 0) };
+    }
+
+    private async Task Edit(TaskItem t)
+    {
+        await EnsureCasesAsync();
+        var due = IndiaTime.ToIst(t.DueAt);
+        _form = new TaskForm
+        {
+            TaskId = t.TaskId, CaseId = t.CaseId, Title = t.Title, TaskType = t.TaskType,
+            DueDate = DateOnly.FromDateTime(due.DateTime), DueTime = TimeOnly.FromDateTime(due.DateTime), RowVersion = t.RowVersion
+        };
+    }
+
+    private async Task Save()
+    {
+        if (await TryAsync(() => TaskSvc.SaveAsync(UserId, _form!, Ct), "Task saved"))
+        {
+            _form = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task Toggle(TaskItem t)
+    {
+        if (await TryAsync(() => TaskSvc.CompleteAsync(UserId, t.TaskId, !t.Done, Ct), t.Done ? "Task reopened" : "Task done"))
+            await LoadAsync();
+    }
+
+    private async Task Delete(TaskItem t)
+    {
+        if (!await JS.InvokeAsync<bool>("cd.confirm", $"Delete the task “{t.Title}”?")) return;
+        if (await TryAsync(() => TaskSvc.DeleteAsync(UserId, t.TaskId, Ct), "Task deleted"))
+            await LoadAsync();
+    }
+}

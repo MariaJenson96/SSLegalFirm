@@ -1,0 +1,28 @@
+<div class="cd-modal-backdrop @(FullOnPhone ? "cd-modal-full-phone" : "")" @onkeydown="OnKey" @onclick="BackdropClick">
+    <div class="cd-modal @(Wide ? "cd-modal-wide" : "")" role="dialog" aria-modal="true" aria-labelledby="@_titleId"
+         @onclick:stopPropagation="true">
+        <div class="cd-modal-head">
+            <h2 id="@_titleId">@Title</h2>
+            <button type="button" class="cd-icon-btn" aria-label="Close" @onclick="OnClose"><Icon Name="close" /></button>
+        </div>
+        <div class="cd-modal-body">@ChildContent</div>
+        @if (Footer is not null)
+        {
+            <div class="cd-modal-foot">@Footer</div>
+        }
+    </div>
+</div>
+
+@code {
+    private readonly string _titleId = "dlg-" + Guid.NewGuid().ToString("N")[..8];
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public bool Wide { get; set; }
+    [Parameter] public bool FullOnPhone { get; set; }
+    [Parameter] public bool CloseOnBackdrop { get; set; }
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+    private Task BackdropClick() => CloseOnBackdrop ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

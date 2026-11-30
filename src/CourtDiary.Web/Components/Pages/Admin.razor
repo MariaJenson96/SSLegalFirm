@@ -1,0 +1,147 @@
+@page "/admin"
+@page "/admin/users"
+@page "/admin/courts"
+@attribute [Authorize(Policy = CdClaims.AdminPolicy)]
+@inherits AppComponentBase
+@inject CourtDiary.Core.Abstractions.IAdminRepository AdminRepo
+@inject CourtDiary.Core.Abstractions.ICourtRepository CourtRepo
+@inject IJSRuntime JS
+
+<PageTitle>Admin · Court Diary</PageTitle>
+
+<div class="cd-page-head"><h1 tabindex="-1">Admin</h1></div>
+<nav class="cd-tabs" aria-label="Admin sections">
+    <NavLink href="admin" Match="NavLinkMatch.All">Overview</NavLink>
+    <NavLink href="admin/users">Support lookup</NavLink>
+    <NavLink href="admin/courts">Court master</NavLink>
+</nav>
+
+@if (Section == "users")
+{
+    <form class="cd-toolbar" role="search" @onsubmit="Lookup">
+        <div class="cd-grow">
+            <label class="cd-label" for="adm-term">Mobile number, name or email</label>
+            <input id="adm-term" class="form-control" @bind="_term" />
+        </div>
+        <button type="submit" class="btn-cd btn-cd-primary">Look up</button>
+    </form>
+    @if (_users is not null)
+    {
+        @if (_users.Count == 0) { <div class="cd-empty">No users found.</div> }
+        else
+        {
+            <div style="overflow-x:auto">
+                <table class="cd-table">
+                    <thead><tr><th>Mobile</th><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Last sign-in</th><th>Cases</th><th>Push</th></tr></thead>
+                    <tbody>
+                        @foreach (var u in _users)
+                        {
+                            <tr>
+                                <td class="cd-num">@u.MobileNumber</td><td>@(u.FullName ?? "—")</td><td>@(u.Email ?? "—")</td>
+                                <td>@u.Role</td><td class="cd-num">@u.CreatedAt.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</td>
+                                <td class="cd-num">@(u.LastSignInAt?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "—")</td>
+                                <td class="cd-num">@u.CaseCount</td><td class="cd-num">@u.PushCount</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="cd-muted cd-small">Support lookup shows account metadata only; case contents stay private to each advocate.</p>
+        }
+    }
+}
+else if (Section == "courts")
+{
+    <EditForm Model="_court" OnValidSubmit="AddCourt" class="cd-card cd-form" style="margin-bottom:16px">
+        <DataAnnotationsValidator />
+        <h2>Add a system court</h2>
+        <div class="cd-form-grid">
+            <div class="cd-field"><label for="ac-name">Name *</label><InputText id="ac-name" class="form-control" @bind-Value="_court.Name" /><ValidationMessage For="() => _court.Name" /></div>
+            <div class="cd-field"><label for="ac-type">Type</label>
+                <InputSelect id="ac-type" class="form-select" @bind-Value="_court.CourtType">
+                    @foreach (var t in Enum.GetValues<CourtType>()) { <option value="@t">@t.Label()</option> }
+                </InputSelect></div>
+            <div class="cd-field"><label for="ac-dist">District</label><InputText id="ac-dist" class="form-control" @bind-Value="_court.District" /></div>
+            <div class="cd-field"><label for="ac-state">State</label><InputText id="ac-state" class="form-control" @bind-Value="_court.State" /></div>
+        </div>
+        <div><button type="submit" class="btn-cd btn-cd-primary">Add court</button></div>
+    </EditForm>
+    <table class="cd-table">
+        <thead><tr><th>Court</th><th>Type</th><th>Menu</th><th>District</th><th>State</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var c in _courts)
+            {
+                <tr>
+                    <td>@c.Name</td><td>@c.CourtType.Label()</td><td>@c.CourtLevel.Label()</td><td>@(c.District ?? "—")</td><td>@(c.State ?? "—")</td>
+                    <td><button type="button" class="btn-cd btn-cd-danger btn-cd-sm" @onclick="() => RemoveCourt(c)">Remove</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else
+{
+    @if (_stats is { } s)
+    {
+        <div class="cd-stats">
+            <div class="cd-stat cd-stat-accent"><div class="cd-stat-num">@s.TotalUsers</div><div class="cd-stat-label">Users</div></div>
+            <div class="cd-stat"><div class="cd-stat-num">@s.NewUsers7d</div><div class="cd-stat-label">New in 7 days</div></div>
+            <div class="cd-stat"><div class="cd-stat-num">@s.ActiveUsers30d</div><div class="cd-stat-label">Active in 30 days</div></div>
+            <div class="cd-stat"><div class="cd-stat-num">@s.TotalCases</div><div class="cd-stat-label">Cases</div></div>
+            <div class="cd-stat"><div class="cd-stat-num">@s.HearingsToday</div><div class="cd-stat-label">Hearings today</div></div>
+            <div class="cd-stat"><div class="cd-stat-num">@s.UsersWithPush</div><div class="cd-stat-label">Users with push</div></div>
+            <div class="cd-stat"><div class="cd-stat-num">@s.TotalNotes</div><div class="cd-stat-label">Notes</div></div>
+        </div>
+    }
+}
+
+@code {
+    private string Section => Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0] switch
+    {
+        "admin/users" => "users",
+        "admin/courts" => "courts",
+        _ => "overview"
+    };
+    private AdminStats? _stats;
+    private string? _term;
+    private IReadOnlyList<AdminUserRow>? _users;
+    private IReadOnlyList<Court> _courts = [];
+    private CourtForm _court = new() { CourtType = CourtType.District };
+
+    // Three routes share this component without route parameters: reload when the location changes.
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(async () => { await OnParametersSetAsync(); StateHasChanged(); });
+
+    public override void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        base.Dispose();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (UserId == Guid.Empty || !Nav.ToBaseRelativePath(Nav.Uri).StartsWith("admin")) return;
+        if (Section == "overview") _stats = await AdminRepo.StatsAsync(Ct);
+        if (Section == "courts") _courts = await CourtRepo.ListAsync(null, true, Ct);
+    }
+
+    private async Task Lookup() => _users = string.IsNullOrWhiteSpace(_term) ? [] : await AdminRepo.LookupAsync(_term.Trim(), Ct);
+
+    private async Task AddCourt()
+    {
+        if (await TryAsync(() => CourtRepo.CreateAsync(null, true, _court, Ct), "Court added"))
+        {
+            _court = new() { CourtType = _court.CourtType, State = _court.State };
+            _courts = await CourtRepo.ListAsync(null, true, Ct);
+        }
+    }
+
+    private async Task RemoveCourt(Court c)
+    {
+        if (!await JS.InvokeAsync<bool>("cd.confirm", $"Remove “{c.Name}” from the court list? Existing cases keep it.")) return;
+        if (await TryAsync(() => CourtRepo.DeleteAsync(null, true, c.CourtId, Ct), "Court removed"))
+            _courts = await CourtRepo.ListAsync(null, true, Ct);
+    }
+}

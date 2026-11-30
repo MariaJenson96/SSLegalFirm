@@ -1,0 +1,155 @@
+@page "/calendar"
+@inherits AppComponentBase
+@inject CalendarService CalendarSvc
+@inject HearingService HearingSvc
+
+<PageTitle>Calendar · Court Diary</PageTitle>
+
+<div class="cd-page-head">
+    <h1 tabindex="-1">Calendar</h1>
+    <div class="cd-actions">
+        <a class="btn-cd btn-cd-secondary btn-cd-sm" href="@MonthUrl(_month.AddMonths(-1))" aria-label="Previous month"><Icon Name="chevron-left" Size="16" /></a>
+        <strong style="min-width:150px;text-align:center">@_month.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</strong>
+        <a class="btn-cd btn-cd-secondary btn-cd-sm" href="@MonthUrl(_month.AddMonths(1))" aria-label="Next month"><Icon Name="chevron-right" Size="16" /></a>
+        <a class="btn-cd btn-cd-secondary btn-cd-sm" href="calendar">This month</a>
+    </div>
+</div>
+
+@if (_cells is null)
+{
+    <p class="cd-muted">Loading…</p>
+}
+else
+{
+    <div class="cd-cal" role="grid" aria-label="@_month.ToString("MMMM yyyy", CultureInfo.InvariantCulture) hearing counts">
+        @foreach (var d in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" })
+        {
+            <div class="cd-dow" role="columnheader">@d</div>
+        }
+        @foreach (var cell in _cells)
+        {
+            var label = $"{cell.Date:dddd, dd MMMM}: {(cell.HearingCount == 0 ? "no hearings" : cell.HearingCount == 1 ? "1 hearing" : $"{cell.HearingCount} hearings")}";
+            <button type="button" role="gridcell" aria-label="@label" aria-selected="@(cell.Date == _selected ? "true" : "false")"
+                    class="@CellClass(cell)" @onclick="() => SelectAsync(cell.Date)">
+                <span class="cd-day">@cell.Date.Day</span>
+                @if (cell.HearingCount > 0) { <span class="cd-hcount" aria-hidden="true">@cell.HearingCount</span> }
+            </button>
+        }
+    </div>
+}
+
+@if (_selected is { } day)
+{
+    <section class="cd-card" style="margin-top:20px" aria-labelledby="h-day">
+        <div class="cd-page-head" style="margin-bottom:8px">
+            <h2 id="h-day" style="margin:0">@FmtLong(day)</h2>
+            @if (day == Today) { <CdBadge Kind="today">Today</CdBadge> }
+            <div class="cd-actions">
+                <a class="btn-cd btn-cd-secondary btn-cd-sm" href="print/day/@day.ToString("yyyy-MM-dd")" target="_blank" rel="noopener"><Icon Name="print" Size="16" /> Print</a>
+                @if (_dayHearings?.Any(h => !h.IsRecorded) == true)
+                {
+                    <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => _shift = new() { FromDate = day }">Shift all hearings…</button>
+                }
+            </div>
+        </div>
+        @if (DateRules.SundayWarning(day) is not null && _dayHearings is { Count: > 0 }) { <div class="cd-warning">This is a Sunday.</div> }
+        @if (_dayHearings is null) { <p class="cd-muted">Loading…</p> }
+        else if (_dayHearings.Count == 0) { <p class="cd-muted">No hearings on this day.</p> }
+        else
+        {
+            @foreach (var g in HearingService.GroupByCourt(_dayHearings))
+            {
+                <div class="cd-court-group" style="margin-bottom:12px">
+                    <h3>@g.CourtName <span class="cd-count">@g.Items.Count</span></h3>
+                    @foreach (var h in g.Items)
+                    {
+                        <HearingCard Item="h" Pending="@(day < Today)" OnRecord="h2 => _record = h2" />
+                    }
+                </div>
+            }
+        }
+    </section>
+}
+
+@if (_shift is not null)
+{
+    <CdModal Title="Shift all hearings" OnClose="() => _shift = null">
+        <ChildContent>
+            <p class="cd-muted cd-small">Court holiday or strike: every scheduled hearing on <strong class="cd-num">@Fmt(_shift.FromDate)</strong> moves to the new date. The old date stays in each case's history.</p>
+            <EditForm id="shift-form" Model="_shift" OnValidSubmit="ShiftAsync" class="cd-form">
+                <DataAnnotationsValidator />
+                <CdDateField Id="sh-to" Label="New date" @bind-Value="_shift.ToDate" />
+                <div class="cd-field">
+                    <label for="sh-reason">Reason</label>
+                    <InputText id="sh-reason" class="form-control" @bind-Value="_shift.Reason" maxlength="200" placeholder="For example: Advocates' strike" />
+                </div>
+            </EditForm>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn-cd btn-cd-secondary" @onclick="() => _shift = null">Cancel</button>
+            <button type="submit" form="shift-form" class="btn-cd btn-cd-primary">Shift hearings</button>
+        </Footer>
+    </CdModal>
+}
+
+@if (_record is { } r)
+{
+    <RecordProceedingsDialog HearingId="r.HearingId" CaseId="r.CaseId" CaseNumber="@r.DisplayNumber" HearingDate="r.HearingDate"
+                             RowVersion="r.RowVersion" Purpose="@(r.Purpose ?? r.Stage)" OnSaved="Recorded" OnClose="() => _record = null" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "month")] public string? MonthParam { get; set; }
+    [SupplyParameterFromQuery(Name = "day")] public string? DayParam { get; set; }
+
+    private DateOnly _month;
+    private DateOnly? _selected;
+    private IReadOnlyList<CalendarCell>? _cells;
+    private IReadOnlyList<HearingListItem>? _dayHearings;
+    private BulkShiftForm? _shift;
+    private HearingListItem? _record;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (UserId == Guid.Empty) return;
+        var day = DateOnly.TryParseExact(DayParam, "yyyy-MM-dd", out var dd) ? dd : (DateOnly?)null;
+        _month = DateOnly.TryParseExact((MonthParam ?? "") + "-01", "yyyy-MM-dd", out var m) ? m
+               : day is { } d1 ? new DateOnly(d1.Year, d1.Month, 1) : new DateOnly(Today.Year, Today.Month, 1);
+        _cells = await CalendarSvc.MonthAsync(UserId, _month, Today, Ct);
+        var select = day ?? (Today.Year == _month.Year && Today.Month == _month.Month ? Today : null);
+        if (select is { } s) await SelectAsync(s); else { _selected = null; _dayHearings = null; }
+    }
+
+    private string MonthUrl(DateOnly m) => $"calendar?month={m:yyyy-MM}";
+
+    private string CellClass(CalendarCell c) =>
+        string.Join(' ', new[] { c.InMonth ? "" : "cd-out", c.IsToday ? "cd-today" : "", c.IsSunday ? "cd-sun" : "",
+                                 c.Date == _selected ? "cd-selected" : "" }.Where(x => x != ""));
+
+    private async Task SelectAsync(DateOnly day)
+    {
+        _selected = day;
+        _dayHearings = null;
+        _dayHearings = await HearingSvc.ListByDateAsync(UserId, day, Ct);
+    }
+
+    private async Task ShiftAsync()
+    {
+        var count = 0;
+        if (await TryAsync(async () => count = await HearingSvc.BulkShiftAsync(UserId, _shift!, Ct)))
+        {
+            Toasts.Success($"{count} {(count == 1 ? "hearing" : "hearings")} moved to {_shift!.ToDate:dd MMM yyyy}");
+            _shift = null;
+            _cells = await CalendarSvc.MonthAsync(UserId, _month, Today, Ct);
+            await SelectAsync(_selected!.Value);
+        }
+    }
+
+    private async Task Recorded(string message)
+    {
+        _record = null;
+        Toasts.Success(message);
+        _cells = await CalendarSvc.MonthAsync(UserId, _month, Today, Ct);
+        await SelectAsync(_selected!.Value);
+    }
+}

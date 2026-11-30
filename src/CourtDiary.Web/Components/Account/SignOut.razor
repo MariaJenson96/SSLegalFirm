@@ -1,0 +1,64 @@
+@page "/signout"
+@inject CourtDiary.Core.Abstractions.IUserRepository Users
+@inject NavigationManager Nav
+
+<PageTitle>Sign out · Court Diary</PageTitle>
+
+@* Static page: only a normal HTTP request can clear the auth cookie. The sign-out buttons in the app post here. *@
+<div class="cd-auth-card">
+    @if (_deleted)
+    {
+        <h1>Account deleted</h1>
+        <p>Your account and all its cases, hearings, tasks and notes have been erased.</p>
+        <a class="btn-cd btn-cd-secondary" href="/signin">Back to sign in</a>
+    }
+    else if (HttpContext.User.Identity?.IsAuthenticated != true)
+    {
+        <h1>Signed out</h1>
+        <p><a href="/signin">Sign in again</a></p>
+    }
+    else
+    {
+        <h1>Sign out?</h1>
+        <EditForm Model="Input" FormName="signout" OnSubmit="SignOutAsync" method="post" Enhance="false" class="cd-form">
+            <label class="cd-check">
+                <InputCheckbox class="form-check-input" @bind-Value="Input.Everywhere" /> Also sign out on all my other devices
+            </label>
+            <button type="submit" class="btn-cd btn-cd-primary">Sign out</button>
+        </EditForm>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "signout")] private SignOutInput Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private int? Deleted { get; set; }
+    private bool _deleted;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        // After "Delete account": if the user no longer exists, drop the cookie straight away.
+        if (Deleted == 1 && HttpContext.User.Identity?.IsAuthenticated == true
+            && await Users.GetAsync(HttpContext.User.UserId(), HttpContext.RequestAborted) is null)
+        {
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            _deleted = true;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        var userId = HttpContext.User.UserId();
+        if ((Input.Everywhere || Input.Scope == "everywhere") && userId != Guid.Empty)
+            await Users.SignOutEverywhereAsync(userId, HttpContext.RequestAborted);   // new security stamp ends other sessions
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        Nav.NavigateTo("/signin?signedOut=1", forceLoad: true);
+    }
+
+    private sealed class SignOutInput
+    {
+        public bool Everywhere { get; set; }
+        public string? Scope { get; set; }
+    }
+}

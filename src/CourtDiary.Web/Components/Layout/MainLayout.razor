@@ -1,0 +1,124 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject ReminderHub Reminders
+@inject IJSRuntime JS
+@inject IClock Clock
+
+<a class="cd-skip" href="@SkipHref">Skip to content</a>
+
+<aside class="cd-sidenav cd-nav" aria-label="Main navigation">
+    <div class="cd-brand"><a class="cd-logo" href="">Court <span>Diary</span></a></div>
+    <nav>
+        @foreach (var item in NavItems)
+        {
+            <NavLink href="@item.Href" Match="@(item.Href == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                <Icon Name="@item.Icon" /> @item.Label
+            </NavLink>
+        }
+        <AuthorizeView Policy="@CdClaims.AdminPolicy">
+            <NavLink href="admin"><Icon Name="admin" /> Admin</NavLink>
+        </AuthorizeView>
+    </nav>
+    <div class="cd-side-foot">
+        <AuthorizeView>
+            <div style="margin-bottom:8px">@context.User.Identity?.Name</div>
+        </AuthorizeView>
+        <form method="post" action="signout">
+            <AntiforgeryToken /><input type="hidden" name="_handler" value="signout" />
+            <button type="submit" class="btn-cd-link" style="color:var(--cd-gold);padding:0"><Icon Name="logout" Size="16" /> Sign out</button>
+        </form>
+    </div>
+</aside>
+
+<div class="cd-main">
+    <header class="cd-topbar cd-nav">
+        <a class="cd-logo cd-phone-only" href="">Court <span>Diary</span></a>
+        <span class="cd-today cd-desktop-only cd-num">@Clock.TodayIst.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</span>
+        <form class="cd-search cd-desktop-only" role="search" @onsubmit="Search">
+            <Icon Name="search" Size="18" />
+            <label for="cd-search-input" class="sr-only">Search cases</label>
+            <input id="cd-search-input" type="search" placeholder="Search case no., CNR, client, party, court  ( / )"
+                   @bind="_search" autocomplete="off" />
+        </form>
+        <span class="cd-spacer"></span>
+        <a class="cd-icon-btn cd-phone-only" href="cases?focus=1" aria-label="Search cases"><Icon Name="search" /></a>
+        <CourtDiaryMenu />
+    </header>
+
+    <main id="main" class="cd-content" tabindex="-1">
+        <ErrorBoundary @ref="_errorBoundary">
+            <ChildContent>@Body</ChildContent>
+            <ErrorContent>
+                <div class="cd-alert-error" role="alert">
+                    Something went wrong on this page. <button class="btn-cd-link" @onclick="Recover">Try again</button>
+                </div>
+            </ErrorContent>
+        </ErrorBoundary>
+    </main>
+</div>
+
+<nav class="cd-bottomnav cd-nav" aria-label="Main navigation">
+    @foreach (var item in NavItems)
+    {
+        <NavLink href="@item.Href" Match="@(item.Href == "" ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+            <Icon Name="@item.Icon" /> <span>@item.Label</span>
+        </NavLink>
+    }
+</nav>
+
+<NotesDialog />
+<ToastHost />
+
+@code {
+    private record NavItem(string Href, string Label, string Icon);
+    private static readonly NavItem[] NavItems =
+    [
+        new("", "Today", "today"), new("cases", "Cases", "cases"), new("calendar", "Calendar", "calendar"),
+        new("tasks", "Tasks", "tasks"), new("profile", "Profile", "profile")
+    ];
+
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    private ErrorBoundary? _errorBoundary;
+    private string? _search;
+    private Guid _userId;
+    private string SkipHref => Nav.ToBaseRelativePath(Nav.Uri).Split('#')[0] + "#main";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = (await AuthState).User.UserId();
+        Reminders.Reminded += OnReminder;
+        Nav.LocationChanged += OnLocationChanged;
+    }
+
+    private void Search()
+    {
+        var q = _search?.Trim();
+        Nav.NavigateTo(string.IsNullOrEmpty(q) ? "cases" : $"cases?q={Uri.EscapeDataString(q)}");
+        _search = null;
+    }
+
+    private void Recover() => _errorBoundary?.Recover();
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => _errorBoundary?.Recover();
+
+    // In-app alert with sound for task reminders while the app is open in a tab.
+    private void OnReminder(DueReminder r)
+    {
+        if (r.UserId != _userId) return;
+        _ = InvokeAsync(async () =>
+        {
+            var when = IndiaTime.ToIst(r.DueAt).ToString("h:mm tt", CultureInfo.InvariantCulture);
+            Toasts.Show(ToastKind.Reminder, r.Title,
+                $"{r.TaskType.Label()} · due {when}{(r.CaseNumber is null ? "" : " · " + r.CaseNumber)}",
+                link: "tasks", linkText: "Open tasks", seconds: 0);
+            try { await JS.InvokeAsync<bool>("cd.sound.play", r.AlertSound); } catch (JSDisconnectedException) { }
+        });
+    }
+
+    public void Dispose()
+    {
+        Reminders.Reminded -= OnReminder;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

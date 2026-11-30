@@ -1,0 +1,224 @@
+@page "/profile"
+@inherits AppComponentBase
+@inject ProfileService ProfileSvc
+@inject PushService Push
+@inject IJSRuntime JS
+
+<PageTitle>Profile · Court Diary</PageTitle>
+
+<div class="cd-page-head"><h1 tabindex="-1">Profile</h1><div class="cd-sub cd-num">Signed in as @User.FindFirst(System.Security.Claims.ClaimTypes.MobilePhone)?.Value</div></div>
+
+@if (_profileForm is null || _settingsForm is null)
+{
+    <p class="cd-muted">Loading…</p>
+}
+else
+{
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <section class="cd-card" aria-labelledby="h-prof">
+                <h2 id="h-prof">Your details</h2>
+                <EditForm Model="_profileForm" OnValidSubmit="SaveProfile" class="cd-form">
+                    <DataAnnotationsValidator />
+                    <div class="cd-field"><label for="pf-name">Name</label><InputText id="pf-name" class="form-control" @bind-Value="_profileForm.FullName" maxlength="100" /></div>
+                    <div class="cd-field"><label for="pf-email">Email</label><InputText id="pf-email" type="email" class="form-control" @bind-Value="_profileForm.Email" maxlength="256" />
+                        <ValidationMessage For="() => _profileForm.Email" /><div class="cd-hint">The daily list is emailed here.</div></div>
+                    <div class="cd-field"><label for="pf-enr">Bar Council enrolment number</label><InputText id="pf-enr" class="form-control cd-num" @bind-Value="_profileForm.EnrolmentNo" maxlength="50" /></div>
+                    <div class="cd-field"><label for="pf-courts">Primary courts</label><InputText id="pf-courts" class="form-control" @bind-Value="_profileForm.PrimaryCourts" maxlength="300" /></div>
+                    <div class="cd-field"><label for="pf-addr">Chamber address</label><InputTextArea id="pf-addr" class="form-control" rows="3" @bind-Value="_profileForm.ChamberAddress" maxlength="400" /></div>
+                    <div><button type="submit" class="btn-cd btn-cd-primary">Save details</button></div>
+                </EditForm>
+            </section>
+        </div>
+        <div class="col-lg-6">
+            <section class="cd-card" id="notifications" aria-labelledby="h-notif">
+                <h2 id="h-notif">Notifications</h2>
+                <div class="cd-banner @(_pushOn ? "" : "cd-banner-dark")" style="margin-bottom:12px">
+                    <Icon Name="bell" />
+                    <span class="cd-banner-text">
+                        @if (!Push.IsConfigured) { <text>Push notifications are not set up on this server.</text> }
+                        else if (_pushOn) { <text>Push notifications are on for this browser.</text> }
+                        else if (_permission == "denied") { <text>Notifications are blocked for this site. Allow them in the browser's site settings, then try again.</text> }
+                        else if (_iosNeedsInstall) { <text>On iPhone and iPad, first tap Share → <strong>Add to Home Screen</strong>, open Court Diary from the Home Screen, then turn on notifications.</text> }
+                        else if (!_pushSupported) { <text>This browser does not support push notifications. Email reminders still work.</text> }
+                        else { <text>Turn on notifications to get task reminders and the daily list on this device.</text> }
+                    </span>
+                    @if (Push.IsConfigured && _pushSupported)
+                    {
+                        if (_pushOn) { <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="TurnOffPush">Turn off</button> }
+                        else if (_permission != "denied") { <button type="button" class="btn-cd btn-cd-primary btn-cd-sm" @onclick="TurnOnPush">Turn on notifications</button> }
+                    }
+                </div>
+                <EditForm Model="_settingsForm" OnValidSubmit="SaveSettings" class="cd-form">
+                    <div class="cd-form-grid">
+                        <div class="cd-field">
+                            <label for="st-time">Daily list time (IST)</label>
+                            <InputDate Type="InputDateType.Time" id="st-time" class="form-control" @bind-Value="_settingsForm.DigestTime" />
+                        </div>
+                        <div class="cd-field">
+                            <label for="st-sound">Reminder sound</label>
+                            <div style="display:flex;gap:8px">
+                                <InputSelect id="st-sound" class="form-select" @bind-Value="_settingsForm.AlertSound">
+                                    @foreach (var s in SettingsForm.Sounds) { <option value="@s">@(char.ToUpperInvariant(s[0]) + s[1..])</option> }
+                                </InputSelect>
+                                <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="PlaySound" aria-label="Play the selected sound">Play</button>
+                            </div>
+                        </div>
+                    </div>
+                    <label class="cd-check"><InputCheckbox class="form-check-input" @bind-Value="_settingsForm.EmailDigest" /> Email me the daily list</label>
+                    <label class="cd-check"><InputCheckbox class="form-check-input" @bind-Value="_settingsForm.PushDigest" /> Push the daily list to my devices</label>
+                    <label class="cd-check"><InputCheckbox class="form-check-input" @bind-Value="_settingsForm.EveningDigest" /> Also send tomorrow's list in the evening</label>
+                    @if (_settingsForm.EveningDigest)
+                    {
+                        <div class="cd-field" style="max-width:220px">
+                            <label for="st-eve">Evening list time (IST)</label>
+                            <InputDate Type="InputDateType.Time" id="st-eve" class="form-control" @bind-Value="_settingsForm.EveningTime" />
+                        </div>
+                    }
+                    <div><button type="submit" class="btn-cd btn-cd-secondary">Save settings</button></div>
+                </EditForm>
+            </section>
+
+            <section class="cd-card" aria-labelledby="h-data">
+                <h2 id="h-data">Your data</h2>
+                <p class="cd-muted cd-small">Download every case and hearing as a CSV file (opens in Excel).</p>
+                <div class="cd-actions">
+                    <button type="button" class="btn-cd btn-cd-secondary" @onclick="ExportCsv" disabled="@_exporting"><Icon Name="download" Size="18" /> @(_exporting ? "Preparing…" : "Export CSV")</button>
+                </div>
+                <hr />
+                <h3>Sign out</h3>
+                <div class="cd-actions">
+                    <form method="post" action="signout"><AntiforgeryToken /><input type="hidden" name="_handler" value="signout" /><button type="submit" class="btn-cd btn-cd-secondary btn-cd-sm">Sign out</button></form>
+                    <form method="post" action="signout"><AntiforgeryToken /><input type="hidden" name="_handler" value="signout" /><input type="hidden" name="Input.Scope" value="everywhere" />
+                        <button type="submit" class="btn-cd btn-cd-secondary btn-cd-sm">Sign out everywhere</button></form>
+                </div>
+                <hr />
+                <h3>Delete account</h3>
+                <p class="cd-small">This erases your account, cases, hearings, tasks and notes at once. It cannot be undone. <strong>Export your CSV first.</strong></p>
+                @if (!_confirmDelete)
+                {
+                    <button type="button" class="btn-cd btn-cd-danger btn-cd-sm" @onclick="() => _confirmDelete = true">Delete my account…</button>
+                }
+                else
+                {
+                    <div class="cd-form">
+                        <div class="cd-field">
+                            <label for="del-confirm">Type DELETE to confirm</label>
+                            <input id="del-confirm" class="form-control" @bind="_deleteText" @bind:event="oninput" autocomplete="off" />
+                        </div>
+                        <div class="cd-actions">
+                            <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="ExportCsv">Export CSV first</button>
+                            <button type="button" class="btn-cd btn-cd-danger btn-cd-sm" disabled="@(_deleteText != "DELETE")" @onclick="DeleteAccount">Delete everything</button>
+                            <button type="button" class="btn-cd-link" @onclick="() => _confirmDelete = false">Cancel</button>
+                        </div>
+                    </div>
+                }
+                <p class="cd-small cd-muted" style="margin-top:12px"><a href="privacy" target="_blank">Privacy notice</a> · <a href="terms" target="_blank">Terms</a></p>
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    private ProfileForm? _profileForm;
+    private SettingsForm? _settingsForm;
+    private bool _pushOn, _pushSupported, _iosNeedsInstall, _exporting, _confirmDelete;
+    private string _permission = "default";
+    private string? _deleteText;
+
+    protected override Task OnUserReadyAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var p = await ProfileSvc.GetAsync(UserId, Ct);
+        if (p is null) return;
+        _profileForm = ProfileForm.From(p);
+        _settingsForm = SettingsForm.From(p);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RefreshPushStateAsync();
+        StateHasChanged();
+    }
+
+    private async Task RefreshPushStateAsync()
+    {
+        try
+        {
+            _pushSupported = await JS.InvokeAsync<bool>("cd.push.supported");
+            _permission = await JS.InvokeAsync<string>("cd.push.permission");
+            _iosNeedsInstall = !_pushSupported && await JS.InvokeAsync<bool>("cd.push.isIos") && !await JS.InvokeAsync<bool>("cd.push.isStandalone");
+            var endpoint = _pushSupported ? await JS.InvokeAsync<string?>("cd.push.current") : null;
+            var mine = endpoint is not null && (await ProfileSvc.ListPushSubscriptionsAsync(UserId, Ct)).Any(s => s.Endpoint == endpoint);
+            _pushOn = mine && _permission == "granted";
+        }
+        catch (JSException) { _pushSupported = false; }
+    }
+
+    private async Task SaveProfile()
+    {
+        if (await TryAsync(() => ProfileSvc.UpdateProfileAsync(UserId, _profileForm!, Ct), "Details saved")) await LoadAsync();
+    }
+
+    private async Task SaveSettings()
+    {
+        if (await TryAsync(() => ProfileSvc.UpdateSettingsAsync(UserId, _settingsForm!, Ct), "Settings saved")) await LoadAsync();
+    }
+
+    private async Task PlaySound() => await JS.InvokeAsync<bool>("cd.sound.play", _settingsForm!.AlertSound);
+
+    // Turning on push without an API: JS subscribes, returns the subscription, and the component saves it.
+    private async Task TurnOnPush()
+    {
+        try
+        {
+            var result = await JS.InvokeAsync<PushJs>("cd.push.subscribe", Push.PublicKey);
+            if (result.Error is not null || result.Endpoint is null)
+            {
+                Toasts.Error(result.Error == "denied" ? "Notifications were blocked." : "Notifications were not turned on.");
+            }
+            else
+            {
+                await ProfileSvc.SavePushSubscriptionAsync(UserId, new PushSubscriptionInfo(result.Endpoint, result.P256dh!, result.Auth!, result.UserAgent), Ct);
+                await Push.SendToUserAsync(UserId, new PushMessage("Notifications are on", "You will get task reminders and the daily list here.", "/", "welcome"), Ct);
+                Toasts.Success("Notifications are on");
+            }
+        }
+        catch (JSException ex) { Toasts.Error("Could not turn on notifications.", ex.Message); }
+        await RefreshPushStateAsync();
+    }
+
+    private async Task TurnOffPush()
+    {
+        var endpoint = await JS.InvokeAsync<string?>("cd.push.unsubscribe");
+        if (endpoint is not null) await ProfileSvc.RemovePushSubscriptionAsync(UserId, endpoint, Ct);
+        Toasts.Info("Notifications turned off for this browser");
+        await RefreshPushStateAsync();
+    }
+
+    // File download without an endpoint: CSV is streamed to the browser through DotNetStreamReference.
+    private async Task ExportCsv()
+    {
+        _exporting = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await ProfileSvc.ExportCsvAsync(UserId, ms, Ct);
+            ms.Position = 0;
+            using var streamRef = new DotNetStreamReference(ms, leaveOpen: true);
+            await JS.InvokeVoidAsync("cd.download", $"court-diary-{Today:yyyy-MM-dd}.csv", "text/csv;charset=utf-8", streamRef);
+            Toasts.Success("CSV downloaded");
+        }
+        finally { _exporting = false; }
+    }
+
+    private async Task DeleteAccount()
+    {
+        if (await TryAsync(() => ProfileSvc.DeleteAccountAsync(UserId, Ct)))
+            Nav.NavigateTo("signout?deleted=1", forceLoad: true);   // the static sign-out page clears the cookie
+    }
+
+    private sealed record PushJs(string? Endpoint, string? P256dh, string? Auth, string? UserAgent, string? Error);
+}

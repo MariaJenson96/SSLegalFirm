@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/db/">
+    <Project Path="db/CourtDiary.DbDeploy/CourtDiary.DbDeploy.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/CourtDiary.Core/CourtDiary.Core.csproj" />
+    <Project Path="src/CourtDiary.Data/CourtDiary.Data.csproj" />
+    <Project Path="src/CourtDiary.Web/CourtDiary.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CourtDiary.Core.Tests/CourtDiary.Core.Tests.csproj" />
+    <Project Path="tests/CourtDiary.Data.Tests/CourtDiary.Data.Tests.csproj" />
+  </Folder>
+</Solution>

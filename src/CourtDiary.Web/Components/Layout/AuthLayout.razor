@@ -1,0 +1,11 @@
+@inherits LayoutComponentBase
+@* Layout for static pages: sign-in, sign-out, legal. No interactivity, no circuit. *@
+<div class="cd-auth">
+    <header class="cd-auth-head cd-nav"><a class="cd-logo" href="/">Court <span>Diary</span></a></header>
+    <main class="cd-auth-main" id="main">@Body</main>
+    <footer class="cd-auth-foot">
+        <span>© @DateTime.UtcNow.Year Court Diary</span>
+        <a href="/privacy">Privacy notice</a>
+        <a href="/terms">Terms</a>
+    </footer>
+</div>

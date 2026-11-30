@@ -1,0 +1,40 @@
+@using System.Linq.Expressions
+@* Native date input styled with theme borders; Sunday dates show a warning line (not a block). *@
+<div class="cd-field">
+    <label for="@Id">@Label</label>
+    <InputDate TValue="DateOnly?" id="@Id" class="form-control cd-num" Value="Value" ValueChanged="Changed"
+               ValueExpression="ValueExpression" min="@Min?.ToString("yyyy-MM-dd")" />
+    @if (DateRules.SundayWarning(Value) is { } warning)
+    {
+        <div class="cd-warning">@warning</div>
+    }
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="cd-error" role="alert">@Error</div>
+    }
+    @if (ValueExpression is not null)
+    {
+        <ValidationMessage For="ValueExpression" />
+    }
+    @if (Hint is not null)
+    {
+        <div class="cd-hint">@Hint</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Id { get; set; } = "d" + Guid.NewGuid().ToString("N")[..6];
+    [Parameter] public string Label { get; set; } = "Date";
+    [Parameter] public DateOnly? Value { get; set; }
+    [Parameter] public EventCallback<DateOnly?> ValueChanged { get; set; }
+    [Parameter] public Expression<Func<DateOnly?>>? ValueExpression { get; set; }
+    [Parameter] public DateOnly? Min { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    private async Task Changed(DateOnly? v)
+    {
+        Value = v;
+        await ValueChanged.InvokeAsync(v);
+    }
+}
