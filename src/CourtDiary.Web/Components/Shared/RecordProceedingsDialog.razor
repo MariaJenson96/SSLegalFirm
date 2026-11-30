@@ -1,0 +1,193 @@
+@using System.Text.Json
+@implements IAsyncDisposable
+@inject HearingService Hearings
+@inject CaseService Cases
+@inject IJSRuntime JS
+
+<CdModal Title="Record proceedings" OnClose="Close" FullOnPhone="true">
+    <ChildContent>
+        <p class="cd-muted cd-small" style="margin-top:-4px">
+            <strong class="cd-num" style="color:var(--cd-black)">@CaseNumber</strong> · hearing on
+            <span class="cd-num">@HearingDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</span>
+        </p>
+        @if (_restored)
+        {
+            <div class="cd-alert-success">Your unsaved draft was restored.</div>
+        }
+        <EditForm id="@_formId" EditContext="_edit" OnValidSubmit="Save" class="cd-form">
+            <DataAnnotationsValidator />
+            <div class="cd-field">
+                <label for="proc-text">Proceedings</label>
+                <InputTextArea id="proc-text" class="form-control" rows="4" maxlength="2000" @bind-Value="_form.Proceedings"
+                               placeholder="What happened today (any language)" />
+                <ValidationMessage For="() => _form.Proceedings" />
+            </div>
+            <fieldset class="cd-field">
+                <legend class="cd-label">Outcome</legend>
+                <InputRadioGroup @bind-Value="_form.Outcome">
+                    <div class="cd-actions">
+                        @foreach (var o in new[] { HearingOutcome.Adjourned, HearingOutcome.Held, HearingOutcome.Disposed })
+                        {
+                            <label class="cd-check" style="padding-top:0;align-items:center">
+                                <InputRadio class="form-check-input" Value="o" /> @o.Label()
+                            </label>
+                        }
+                    </div>
+                </InputRadioGroup>
+            </fieldset>
+            @if (_form.Outcome == HearingOutcome.Disposed)
+            {
+                <div class="cd-field">
+                    <label for="proc-disp">Disposal outcome</label>
+                    <InputText id="proc-disp" class="form-control" maxlength="200" @bind-Value="_form.DisposalOutcome"
+                               placeholder="For example: Allowed, Dismissed, Settled" />
+                </div>
+            }
+            else
+            {
+                <div class="cd-form-grid">
+                    <CdDateField Id="proc-next" Label="Next date" @bind-Value="_form.NextDate" Error="@_dateError" />
+                    <div class="cd-field">
+                        <label for="proc-purpose">Next purpose / stage</label>
+                        <InputText id="proc-purpose" class="form-control" maxlength="100" @bind-Value="_form.NextPurpose"
+                                   list="cd-stages" placeholder="For example: Arguments" />
+                        <datalist id="cd-stages">
+                            @foreach (var s in Stages) { <option value="@s"></option> }
+                        </datalist>
+                    </div>
+                </div>
+            }
+        </EditForm>
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn-cd btn-cd-secondary" @onclick="Close">Cancel</button>
+        <button type="submit" form="@_formId" class="btn-cd btn-cd-primary" disabled="@_saving" data-ctrl-s>
+            @(_saving ? "Saving…" : "Save")
+        </button>
+    </Footer>
+</CdModal>
+
+@code {
+    public static readonly string[] Stages =
+    [
+        "Admission", "Notice", "Appearance", "Counter / Written statement", "Rejoinder", "Framing of issues",
+        "Evidence", "Cross-examination", "Arguments", "Orders", "Judgment", "Bail hearing", "Interim application", "Mediation"
+    ];
+
+    [Parameter, EditorRequired] public Guid HearingId { get; set; }
+    [Parameter, EditorRequired] public Guid CaseId { get; set; }
+    [Parameter] public string CaseNumber { get; set; } = "";
+    [Parameter] public DateOnly HearingDate { get; set; }
+    [Parameter] public byte[] RowVersion { get; set; } = [];
+    [Parameter] public string? Purpose { get; set; }
+    [Parameter] public EventCallback<string> OnSaved { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    [Inject] private ToastService Toasts { get; set; } = default!;
+
+    private readonly string _formId = "proc-" + Guid.NewGuid().ToString("N")[..6];
+    private RecordProceedingsForm _form = new();
+    private EditContext _edit = default!;
+    private bool _saving, _restored;
+    private string? _dateError, _lastDraft;
+    private Guid _userId;
+    private PeriodicTimer? _timer;
+    private string DraftKey => $"proc:{HearingId}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = (await AuthState).User.UserId();
+        _form = new RecordProceedingsForm
+        {
+            HearingId = HearingId, HearingDate = HearingDate, RowVersion = RowVersion,
+            NextPurpose = Purpose, Outcome = HearingOutcome.Adjourned
+        };
+        _edit = new EditContext(_form);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("cd.draft.load", DraftKey);
+            if (json is not null && JsonSerializer.Deserialize<Draft>(json) is { } d)
+            {
+                _form.Proceedings = d.Proceedings; _form.Outcome = d.Outcome; _form.NextDate = d.NextDate;
+                _form.NextPurpose = d.NextPurpose; _form.DisposalOutcome = d.DisposalOutcome;
+                _restored = true; _lastDraft = json;
+                StateHasChanged();
+            }
+            await JS.InvokeVoidAsync("cd.focus", "#proc-text");
+        }
+        catch (JSDisconnectedException) { }
+        _ = SaveDraftLoopAsync();
+    }
+
+    // Saves a draft to browser storage every 5 seconds, so a dropped connection loses nothing.
+    private async Task SaveDraftLoopAsync()
+    {
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await _timer.WaitForNextTickAsync())
+            {
+                var json = JsonSerializer.Serialize(new Draft(_form.Proceedings, _form.Outcome, _form.NextDate, _form.NextPurpose, _form.DisposalOutcome));
+                if (json == _lastDraft) continue;
+                _lastDraft = json;
+                await InvokeAsync(() => JS.InvokeVoidAsync("cd.draft.save", DraftKey, json).AsTask());
+            }
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or TaskCanceledException) { }
+    }
+
+    private async Task Save()
+    {
+        _dateError = null;
+        _saving = true;
+        try
+        {
+            await Hearings.RecordAsync(_userId, _form, CancellationToken.None);
+            _timer?.Dispose();
+            await JS.InvokeVoidAsync("cd.draft.clear", DraftKey);
+            var msg = _form.Outcome == HearingOutcome.Disposed
+                ? "Saved. Case marked disposed."
+                : $"Saved. Next date {_form.NextDate:dd MMM yyyy}";
+            await OnSaved.InvokeAsync(msg);
+        }
+        catch (BusinessRuleException ex) when (ex.Number == BusinessRuleException.NextDateNotAfterHearing)
+        {
+            _dateError = ex.Message;   // shown under the date field
+        }
+        catch (BusinessRuleException ex) { Toasts.Error(ex.Message); }
+        catch (ConcurrencyException)
+        {
+            // Reload the hearing, keep the typed text, let the user save again.
+            var detail = await Cases.GetAsync(_userId, CaseId, CancellationToken.None);
+            var h = detail?.Hearings.FirstOrDefault(x => x.HearingId == HearingId);
+            if (h is null || h.Outcome != HearingOutcome.Scheduled)
+                Toasts.Error("This hearing was already recorded in another tab.", "Close this dialog to see the latest.");
+            else
+            {
+                _form.RowVersion = h.RowVersion;
+                Toasts.Error("Changed in another tab.", "Reloaded; your text is kept. Save again to continue.");
+            }
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task Close()
+    {
+        _timer?.Dispose();
+        try { await JS.InvokeVoidAsync("cd.draft.clear", DraftKey); } catch (JSDisconnectedException) { }
+        await OnClose.InvokeAsync();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _timer?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    private sealed record Draft(string? Proceedings, HearingOutcome Outcome, DateOnly? NextDate, string? NextPurpose, string? DisposalOutcome);
+}

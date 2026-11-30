@@ -1,0 +1,7 @@
+@* Status is never shown by colour alone: every badge carries a word. *@
+<span class="cd-badge cd-badge-@Kind">@ChildContent</span>
+@code {
+    /// <summary>today, pending, disposed, neutral or success.</summary>
+    [Parameter] public string Kind { get; set; } = "neutral";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

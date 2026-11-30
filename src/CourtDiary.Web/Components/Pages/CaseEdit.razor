@@ -1,0 +1,208 @@
+@page "/cases/new"
+@page "/cases/{Id:guid}/edit"
+@inherits AppComponentBase
+@inject CaseService CaseSvc
+
+<PageTitle>@(IsNew ? "New case" : "Edit case") · Court Diary</PageTitle>
+
+<div class="cd-page-head">
+    <h1 tabindex="-1">@(IsNew ? "New case" : $"Edit {_form?.CaseNumber}")</h1>
+    @if (!IsNew) { <div class="cd-actions"><a class="btn-cd btn-cd-secondary" href="cases/@Id">Back to case</a></div> }
+</div>
+
+@if (_form is null || _edit is null)
+{
+    <p class="cd-muted">Loading…</p>
+}
+else
+{
+    <EditForm EditContext="_edit" OnValidSubmit="Save" class="cd-form" style="max-width:880px">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="validation-errors" />
+
+        <fieldset class="cd-fieldset">
+            <legend>Case</legend>
+            <div class="cd-form-grid">
+                <div class="cd-field">
+                    <label for="f-court">Court *</label>
+                    <InputSelect id="f-court" class="form-select" @bind-Value="_form.CourtId">
+                        <option value="">Choose a court</option>
+                        @foreach (var level in _courts.GroupBy(c => c.CourtLevel).OrderBy(g => g.Key))
+                        {
+                            <optgroup label="@level.Key.Label()">
+                                @foreach (var c in level)
+                                {
+                                    <option value="@c.CourtId">@c.Name@(c.IsCustom ? " (my court)" : "")</option>
+                                }
+                            </optgroup>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="() => _form.CourtId" />
+                    <button type="button" class="btn-cd-link" style="padding:0;min-height:32px" @onclick="() => _addCourt = new()">
+                        + Add a court that is not listed
+                    </button>
+                </div>
+                <div class="cd-field">
+                    <label for="f-no">Case number *</label>
+                    <InputText id="f-no" class="form-control cd-num" @bind-Value="_form.CaseNumber" placeholder="For example: WP 12345" maxlength="50" />
+                    <ValidationMessage For="() => _form.CaseNumber" />
+                </div>
+                <div class="cd-field">
+                    <label for="f-year">Year</label>
+                    <InputNumber id="f-year" class="form-control cd-num" @bind-Value="_form.CaseYear" placeholder="@Today.Year" />
+                    <ValidationMessage For="() => _form.CaseYear" />
+                </div>
+                <div class="cd-field">
+                    <label for="f-cnr">CNR</label>
+                    <InputText id="f-cnr" class="form-control cd-num" @bind-Value="_form.Cnr" maxlength="16" placeholder="16 characters" style="text-transform:uppercase" />
+                    <ValidationMessage For="() => _form.Cnr" />
+                </div>
+                <div class="cd-field">
+                    <label for="f-type">Case type</label>
+                    <InputText id="f-type" class="form-control" @bind-Value="_form.CaseType" list="cd-case-types" maxlength="50" />
+                    <datalist id="cd-case-types">@foreach (var t in CaseService.CommonCaseTypes) { <option value="@t"></option> }</datalist>
+                </div>
+                <div class="cd-field">
+                    <label for="f-judge">Judge or bench</label>
+                    <InputText id="f-judge" class="form-control" @bind-Value="_form.JudgeName" maxlength="100" />
+                </div>
+                <div class="cd-field">
+                    <label for="f-stage">Stage</label>
+                    <InputText id="f-stage" class="form-control" @bind-Value="_form.Stage" list="cd-stage-list" maxlength="100" />
+                    <datalist id="cd-stage-list">@foreach (var s in RecordProceedingsDialog.Stages) { <option value="@s"></option> }</datalist>
+                </div>
+                <CdDateField Id="f-filing" Label="Filing date" @bind-Value="_form.FilingDate" />
+                @if (IsNew)
+                {
+                    <CdDateField Id="f-next" Label="Next hearing date" @bind-Value="_form.NextHearingDate"
+                                 Hint="Leave empty if the date is awaited." />
+                }
+            </div>
+        </fieldset>
+
+        <fieldset class="cd-fieldset">
+            <legend>Parties</legend>
+            <ValidationMessage For="() => _form.Parties" />
+            @for (var i = 0; i < _form.Parties.Count; i++)
+            {
+                var p = _form.Parties[i];
+                var idx = i;
+                <div class="cd-form-grid" style="align-items:end;padding:8px 0;border-bottom:1px solid var(--cd-divider)">
+                    <div class="cd-field">
+                        <label for="p-role-@idx">Role</label>
+                        <InputSelect id="@($"p-role-{idx}")" class="form-select" @bind-Value="p.Role">
+                            @foreach (var r in Enum.GetValues<PartyRole>()) { <option value="@r">@r.Label()</option> }
+                        </InputSelect>
+                    </div>
+                    <div class="cd-field">
+                        <label for="p-name-@idx">Name</label>
+                        <InputText id="@($"p-name-{idx}")" class="form-control" @bind-Value="p.Name" maxlength="150" />
+                    </div>
+                    <div class="cd-field">
+                        <label for="p-phone-@idx">Phone</label>
+                        <InputText id="@($"p-phone-{idx}")" type="tel" class="form-control cd-num" @bind-Value="p.Phone" maxlength="15" />
+                    </div>
+                    <div class="cd-field">
+                        <label for="p-side-@idx">Side</label>
+                        <InputSelect id="@($"p-side-{idx}")" class="form-select" @bind-Value="p.Side">
+                            <option value="">—</option>
+                            <option value="@PartySide.Petitioner">Petitioner</option>
+                            <option value="@PartySide.Respondent">Respondent</option>
+                        </InputSelect>
+                    </div>
+                    <div><button type="button" class="btn-cd btn-cd-danger btn-cd-sm" @onclick="() => _form.Parties.RemoveAt(idx)"
+                                 aria-label="Remove party @(idx + 1)">Remove</button></div>
+                </div>
+            }
+            <div class="cd-actions" style="margin-top:12px">
+                <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => AddParty(PartyRole.Client)">+ Client</button>
+                <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => AddParty(PartyRole.OppositeParty)">+ Opposite party</button>
+                <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => AddParty(PartyRole.OpposingCounsel)">+ Opposing counsel</button>
+            </div>
+        </fieldset>
+
+        <div class="cd-actions">
+            <button type="submit" class="btn-cd btn-cd-primary" disabled="@_saving" data-ctrl-s>@(_saving ? "Saving…" : IsNew ? "Save case" : "Save changes")</button>
+            <a class="btn-cd btn-cd-secondary" href="@(IsNew ? "cases" : $"cases/{Id}")">Cancel</a>
+        </div>
+    </EditForm>
+}
+
+@if (_addCourt is not null)
+{
+    <CdModal Title="Add a court" OnClose="() => _addCourt = null">
+        <ChildContent>
+            <EditForm id="court-form" Model="_addCourt" OnValidSubmit="SaveCourt" class="cd-form">
+                <DataAnnotationsValidator />
+                <div class="cd-field">
+                    <label for="c-name">Court name *</label>
+                    <InputText id="c-name" class="form-control" @bind-Value="_addCourt.Name" maxlength="150" />
+                    <ValidationMessage For="() => _addCourt.Name" />
+                </div>
+                <div class="cd-field">
+                    <label for="c-type">Court type</label>
+                    <InputSelect id="c-type" class="form-select" @bind-Value="_addCourt.CourtType">
+                        @foreach (var t in Enum.GetValues<CourtType>()) { <option value="@t">@t.Label()</option> }
+                    </InputSelect>
+                    <div class="cd-hint">The type decides whether cases show under High Court or District Court in the Court Diary menu.</div>
+                </div>
+                <div class="cd-form-grid">
+                    <div class="cd-field"><label for="c-dist">District</label><InputText id="c-dist" class="form-control" @bind-Value="_addCourt.District" /></div>
+                    <div class="cd-field"><label for="c-state">State</label><InputText id="c-state" class="form-control" @bind-Value="_addCourt.State" /></div>
+                </div>
+            </EditForm>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn-cd btn-cd-secondary" @onclick="() => _addCourt = null">Cancel</button>
+            <button type="submit" form="court-form" class="btn-cd btn-cd-primary">Add court</button>
+        </Footer>
+    </CdModal>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    private bool IsNew => Id is null;
+    private CaseForm? _form;
+    private EditContext? _edit;
+    private IReadOnlyList<Court> _courts = [];
+    private CourtForm? _addCourt;
+    private bool _saving;
+
+    protected override async Task OnUserReadyAsync()
+    {
+        _courts = await CaseSvc.ListCourtsAsync(UserId, Ct);
+        if (IsNew)
+        {
+            _form = new CaseForm { CaseYear = (short)Today.Year, Parties = [new() { Role = PartyRole.Client }, new() { Role = PartyRole.OppositeParty }] };
+        }
+        else
+        {
+            var detail = await CaseSvc.GetAsync(UserId, Id!.Value, Ct);
+            if (detail is null) { Nav.NavigateTo("not-found"); return; }
+            _form = CaseForm.FromDetail(detail);
+        }
+        _edit = new EditContext(_form);
+    }
+
+    private void AddParty(PartyRole role) => _form!.Parties.Add(new PartyForm { Role = role });
+
+    private async Task Save()
+    {
+        _saving = true;
+        Guid id = default;
+        var ok = await TryAsync(async () => id = await CaseSvc.SaveAsync(UserId, _form!, Ct), IsNew ? "Case saved" : "Changes saved");
+        _saving = false;
+        if (ok) Nav.NavigateTo($"cases/{id}");
+    }
+
+    private async Task SaveCourt()
+    {
+        Guid id = default;
+        if (await TryAsync(async () => id = await CaseSvc.AddCustomCourtAsync(UserId, _addCourt!, Ct), "Court added"))
+        {
+            _courts = await CaseSvc.ListCourtsAsync(UserId, Ct);
+            _form!.CourtId = id;
+            _addCourt = null;
+        }
+    }
+}

@@ -1,0 +1,24 @@
+@if (Total > 0)
+{
+    <nav class="cd-pager" aria-label="Pages">
+        <span class="cd-muted cd-small cd-num">@From–@To of @Total</span>
+        <span class="cd-actions">
+            <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" disabled="@(Page <= 1)" @onclick="() => OnPage.InvokeAsync(Page - 1)">
+                <Icon Name="chevron-left" Size="16" /> Previous
+            </button>
+            <span class="cd-small cd-num">Page @Page of @PageCount</span>
+            <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" disabled="@(Page >= PageCount)" @onclick="() => OnPage.InvokeAsync(Page + 1)">
+                Next <Icon Name="chevron-right" Size="16" />
+            </button>
+        </span>
+    </nav>
+}
+@code {
+    [Parameter] public int Page { get; set; } = 1;
+    [Parameter] public int PageCount { get; set; } = 1;
+    [Parameter] public int PageSize { get; set; } = 25;
+    [Parameter] public int Total { get; set; }
+    [Parameter] public EventCallback<int> OnPage { get; set; }
+    private int From => (Page - 1) * PageSize + 1;
+    private int To => Math.Min(Total, Page * PageSize);
+}

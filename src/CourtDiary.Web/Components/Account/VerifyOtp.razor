@@ -1,0 +1,110 @@
+@page "/signin/verify"
+@inject AuthService Auth
+@inject IDataProtectionProvider DataProtection
+@inject NavigationManager Nav
+@inject IHostEnvironment Env
+
+<PageTitle>Enter code · Court Diary</PageTitle>
+
+<div class="cd-auth-card">
+    @if (_state is null)
+    {
+        <h1>Code expired</h1>
+        <p>Your sign-in took too long. <a href="/signin">Start again</a>.</p>
+    }
+    else
+    {
+        <h1>Enter the code</h1>
+        <p class="cd-muted">We sent a 6-digit code to <strong class="cd-num">@PhoneRules.Mask(_state.Mobile)</strong>. It is valid for 5 minutes.</p>
+
+        @if (Env.IsDevelopment() && DevSmsSender.Peek(_state.Mobile) is { } devCode)
+        {
+            <div class="cd-dev-note">Development mode (no SMS provider): your code is <strong class="cd-num">@devCode</strong></div>
+        }
+        @if (_info is not null) { <div class="cd-alert-success" role="status">@_info</div> }
+        @if (_error is not null) { <div class="cd-alert-error" role="alert">@_error</div> }
+
+        <EditForm Model="Input" FormName="verify" OnValidSubmit="VerifyAsync" method="post" class="cd-form" Enhance="false">
+            <DataAnnotationsValidator />
+            <div class="cd-field">
+                <label for="code">6-digit code</label>
+                <InputText id="code" class="form-control cd-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                           @bind-Value="Input.Code" autofocus />
+                <ValidationMessage For="() => Input.Code" />
+            </div>
+            @if (_state.IsNewUser)
+            {
+                <label class="cd-check">
+                    <InputCheckbox class="form-check-input" @bind-Value="Input.Consent" />
+                    <span>I have read the <a href="/privacy" target="_blank">privacy notice</a> and agree to Court Diary storing my case
+                        and client details to run my diary.</span>
+                </label>
+            }
+            <label class="cd-check">
+                <InputCheckbox class="form-check-input" @bind-Value="Input.KeepSignedIn" />
+                <span>Keep me signed in for 30 days</span>
+            </label>
+            <button type="submit" class="btn-cd btn-cd-primary" style="width:100%">@(_state.IsNewUser ? "Create account" : "Sign in")</button>
+        </EditForm>
+
+        <EditForm Model="Resend" FormName="resend" OnSubmit="ResendAsync" method="post" Enhance="false" style="margin-top:12px">
+            <button type="submit" class="btn-cd-link" style="padding:0">Send a new code</button>
+            <a href="/signin" style="margin-left:12px">Use a different number</a>
+        </EditForm>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "verify")] private VerifyInput Input { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "resend")] private ResendInput Resend { get; set; } = default!;
+    private OtpState? _state;
+    private string? _error, _info;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new(); Resend ??= new();
+        _state = OtpState.Read(HttpContext, DataProtection);
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (_state is null) return;
+        if (_state.IsNewUser && !Input.Consent)
+        {
+            _error = "Please accept the privacy notice to create your account.";
+            return;
+        }
+        try
+        {
+            var user = await Auth.VerifyAsync(_state.Mobile, Input.Code, Input.Consent, HttpContext.RequestAborted);
+            var props = new AuthenticationProperties { IsPersistent = Input.KeepSignedIn, AllowRefresh = true };
+            if (Input.KeepSignedIn) props.ExpiresUtc = DateTimeOffset.UtcNow.AddDays(30);
+            await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, CdClaims.Create(user), props);
+            OtpState.Clear(HttpContext);
+            Nav.NavigateTo(OtpState.SafeReturnUrl(_state.ReturnUrl), forceLoad: true);
+        }
+        catch (BusinessRuleException ex) { _error = ex.Message; }
+    }
+
+    private async Task ResendAsync()
+    {
+        if (_state is null) return;
+        try
+        {
+            await Auth.RequestOtpAsync(_state.Mobile, HttpContext.RequestAborted);
+            _info = "A new code is on its way.";
+        }
+        catch (BusinessRuleException ex) { _error = ex.Message; }
+    }
+
+    private sealed class VerifyInput
+    {
+        [Required(ErrorMessage = "Enter the 6-digit code."), RegularExpression("^[0-9]{6}$", ErrorMessage = "Enter the 6-digit code.")]
+        public string Code { get; set; } = "";
+        public bool Consent { get; set; }
+        public bool KeepSignedIn { get; set; } = true;
+    }
+
+    private sealed class ResendInput { }
+}

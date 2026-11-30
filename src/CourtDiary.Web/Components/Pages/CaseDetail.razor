@@ -1,0 +1,327 @@
+@page "/cases/{Id:guid}"
+@inherits AppComponentBase
+@inject CaseService CaseSvc
+@inject HearingService HearingSvc
+@inject TaskService TaskSvc
+@inject IJSRuntime JS
+@using CaseModel = CourtDiary.Core.Models.CaseDetail
+
+<PageTitle>@(_d?.Case.DisplayNumber ?? "Case") · Court Diary</PageTitle>
+
+@if (_d is null)
+{
+    <p class="cd-muted">@(_notFound ? "This case was not found." : "Loading…")</p>
+}
+else
+{
+    var c = _d.Case;
+    var next = _d.NextScheduled;
+    var active = c.Status == CaseStatus.Active;
+    <div class="cd-page-head">
+        <div>
+            <h1 tabindex="-1" class="cd-num">@c.DisplayNumber</h1>
+            <div class="cd-muted">@c.CourtName · @c.CourtLevel.Label()</div>
+        </div>
+        <CaseStatusBadge Status="c.Status" Next="c.NextHearingDate" Today="Today" />
+        <div class="cd-actions">
+            @if (active && next is not null)
+            {
+                <button type="button" class="btn-cd btn-cd-primary" @onclick="() => _record = next">Record proceedings</button>
+            }
+            else if (active)
+            {
+                <button type="button" class="btn-cd btn-cd-primary" @onclick="() => _schedule = new()">Set next date</button>
+            }
+            <a class="btn-cd btn-cd-secondary" href="cases/@c.CaseId/edit"><Icon Name="edit" Size="16" /> Edit</a>
+        </div>
+    </div>
+
+    @if (c.Status == CaseStatus.Disposed)
+    {
+        <div class="cd-banner" role="note"><span class="cd-banner-text">Disposed on <strong class="cd-num">@Fmt(c.DisposalDate)</strong>@(c.Outcome is null ? "" : $": {c.Outcome}")</span></div>
+    }
+
+    <div class="row g-3">
+        <div class="col-lg-7">
+            <section class="cd-card" aria-labelledby="h-info">
+                <h2 id="h-info">Details</h2>
+                <dl class="cd-dl">
+                    <dt>Next hearing</dt><dd class="cd-num"><strong>@Fmt(c.NextHearingDate)</strong>@(next?.Purpose is { } p ? $" · {p}" : "")</dd>
+                    <dt>Stage</dt><dd>@(c.Stage ?? "—")</dd>
+                    <dt>Case type</dt><dd>@(c.CaseType ?? "—")</dd>
+                    <dt>CNR</dt><dd class="cd-num">@(c.Cnr ?? "—")</dd>
+                    <dt>Judge / bench</dt><dd>@(c.JudgeName ?? "—")</dd>
+                    <dt>Filing date</dt><dd class="cd-num">@Fmt(c.FilingDate)</dd>
+                </dl>
+            </section>
+
+            <section class="cd-card" aria-labelledby="h-parties">
+                <h2 id="h-parties">Parties</h2>
+                @if (_d.Parties.Count == 0) { <p class="cd-muted">No parties added.</p> }
+                <dl class="cd-dl">
+                    @foreach (var party in _d.Parties)
+                    {
+                        <dt>@party.Role.Label()@(party.Side is { } s ? $" ({s.Label()})" : "")</dt>
+                        <dd>@party.Name @if (party.Phone is not null) { <text> · </text><a href="tel:@party.Phone" class="cd-num">@party.Phone</a> }</dd>
+                    }
+                </dl>
+            </section>
+
+            <section class="cd-card" aria-labelledby="h-history">
+                <h2 id="h-history">Hearing history</h2>
+                @if (_d.Hearings.Count == 0) { <p class="cd-muted">No hearings yet.</p> }
+                <ol class="cd-timeline">
+                    @foreach (var h in _d.Hearings)
+                    {
+                        <li class="@(h.Outcome == HearingOutcome.Scheduled ? "cd-scheduled" : "")">
+                            <div class="cd-tl-head">
+                                <strong class="cd-num">@h.HearingDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</strong>
+                                @if (h.Outcome == HearingOutcome.Scheduled)
+                                {
+                                    if (h.HearingDate == Today) { <CdBadge Kind="today">Today</CdBadge> }
+                                    else if (h.HearingDate < Today) { <CdBadge Kind="pending">Pending</CdBadge> }
+                                    else { <CdBadge Kind="neutral">Scheduled</CdBadge> }
+                                }
+                                else
+                                {
+                                    <CdBadge Kind="@(h.Outcome == HearingOutcome.Disposed ? "disposed" : h.Outcome == HearingOutcome.Rescheduled ? "neutral" : "success")">@h.Outcome.Label()</CdBadge>
+                                }
+                                @if (h.Purpose is not null) { <span class="cd-muted">@h.Purpose</span> }
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(h.Proceedings)) { <div class="cd-pre cd-small" style="margin-top:4px">@h.Proceedings</div> }
+                            @if (active && h.Outcome == HearingOutcome.Scheduled)
+                            {
+                                <div class="cd-actions" style="margin-top:6px">
+                                    <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => _record = h">Record</button>
+                                    <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => { _move = h; _moveForm = new(); }">Postpone / advance</button>
+                                </div>
+                            }
+                        </li>
+                    }
+                </ol>
+            </section>
+        </div>
+
+        <div class="col-lg-5">
+            <section class="cd-card" aria-labelledby="h-notes">
+                <h2 id="h-notes">Case notes</h2>
+                <label for="case-notes" class="sr-only">Case notes</label>
+                <textarea id="case-notes" class="form-control" rows="6" @bind="_notes" maxlength="20000"
+                          placeholder="Points for arguments, documents to collect…"></textarea>
+                <div class="cd-actions" style="margin-top:8px">
+                    <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" disabled="@(_notes == c.Notes)" @onclick="SaveNotes">Save notes</button>
+                </div>
+            </section>
+
+            <section class="cd-card" aria-labelledby="h-tasks">
+                <h2 id="h-tasks">Tasks</h2>
+                @foreach (var t in _tasks)
+                {
+                    <div style="display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--cd-divider)">
+                        <input type="checkbox" class="form-check-input" id="ct-@t.TaskId" checked="@t.Done" @onchange="() => ToggleTask(t)" />
+                        <label for="ct-@t.TaskId" style="flex:1">
+                            <span style="@(t.Done ? "text-decoration:line-through" : "")">@t.Title</span>
+                            <div class="cd-muted cd-small cd-num">@t.TaskType.Label() · @IndiaTime.ToIst(t.DueAt).ToString("dd MMM yyyy, h:mm tt", CultureInfo.InvariantCulture)</div>
+                        </label>
+                    </div>
+                }
+                @if (active)
+                {
+                    <EditForm Model="_task" OnValidSubmit="AddTask" class="cd-form" style="margin-top:12px">
+                        <DataAnnotationsValidator />
+                        <div class="cd-field">
+                            <label for="nt-title">New task</label>
+                            <InputText id="nt-title" class="form-control" @bind-Value="_task.Title" placeholder="For example: File counter affidavit" maxlength="200" />
+                            <ValidationMessage For="() => _task.Title" />
+                        </div>
+                        <div class="cd-form-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+                            <div class="cd-field">
+                                <label for="nt-type">Type</label>
+                                <InputSelect id="nt-type" class="form-select" @bind-Value="_task.TaskType">
+                                    @foreach (var tt in Enum.GetValues<TaskType>()) { <option value="@tt">@tt.Label()</option> }
+                                </InputSelect>
+                            </div>
+                            <CdDateField Id="nt-date" Label="Due date" @bind-Value="_task.DueDate" />
+                            <div class="cd-field">
+                                <label for="nt-time">Time</label>
+                                <InputDate Type="InputDateType.Time" id="nt-time" class="form-control" @bind-Value="_task.DueTime" />
+                            </div>
+                        </div>
+                        <div><button type="submit" class="btn-cd btn-cd-secondary btn-cd-sm">Add task</button></div>
+                    </EditForm>
+                }
+            </section>
+
+            <section class="cd-card" aria-labelledby="h-manage">
+                <h2 id="h-manage">Manage case</h2>
+                <div class="cd-actions">
+                    @if (active) { <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => _dispose = new() { DisposalDate = Today }">Mark disposed</button> }
+                    <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="ToggleArchive">@(c.Status == CaseStatus.Archived ? "Restore from archive" : "Archive")</button>
+                    <button type="button" class="btn-cd btn-cd-danger btn-cd-sm" @onclick="Delete">Delete case</button>
+                </div>
+            </section>
+        </div>
+    </div>
+}
+
+@if (_record is { } r && _d is not null)
+{
+    <RecordProceedingsDialog HearingId="r.HearingId" CaseId="_d.Case.CaseId" CaseNumber="@_d.Case.DisplayNumber" HearingDate="r.HearingDate"
+                             RowVersion="r.RowVersion" Purpose="@(r.Purpose ?? _d.Case.Stage)" OnSaved="Recorded" OnClose="() => _record = null" />
+}
+
+@if (_move is { } m && _moveForm is not null)
+{
+    <CdModal Title="Postpone or advance" OnClose="() => _move = null">
+        <ChildContent>
+            <p class="cd-muted cd-small">Hearing on <span class="cd-num">@Fmt(m.HearingDate)</span>. The old date stays in the history as “Rescheduled”.</p>
+            <EditForm id="move-form" Model="_moveForm" OnValidSubmit="Move" class="cd-form">
+                <DataAnnotationsValidator />
+                <CdDateField Id="mv-date" Label="New date" @bind-Value="_moveForm.NewDate" />
+                <div class="cd-field">
+                    <label for="mv-reason">Reason</label>
+                    <InputText id="mv-reason" class="form-control" @bind-Value="_moveForm.Reason" maxlength="200" placeholder="For example: Judge on leave" />
+                </div>
+            </EditForm>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn-cd btn-cd-secondary" @onclick="() => _move = null">Cancel</button>
+            <button type="submit" form="move-form" class="btn-cd btn-cd-primary">Move hearing</button>
+        </Footer>
+    </CdModal>
+}
+
+@if (_schedule is not null)
+{
+    <CdModal Title="Set next date" OnClose="() => _schedule = null">
+        <ChildContent>
+            <EditForm id="sched-form" Model="_schedule" OnValidSubmit="Schedule" class="cd-form">
+                <DataAnnotationsValidator />
+                <CdDateField Id="sc-date" Label="Hearing date" @bind-Value="_schedule.NewDate" />
+                <div class="cd-field">
+                    <label for="sc-purpose">Purpose / stage</label>
+                    <InputText id="sc-purpose" class="form-control" @bind-Value="_schedule.Reason" maxlength="100" list="cd-stage-list2" />
+                    <datalist id="cd-stage-list2">@foreach (var s in RecordProceedingsDialog.Stages) { <option value="@s"></option> }</datalist>
+                </div>
+            </EditForm>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn-cd btn-cd-secondary" @onclick="() => _schedule = null">Cancel</button>
+            <button type="submit" form="sched-form" class="btn-cd btn-cd-primary">Save date</button>
+        </Footer>
+    </CdModal>
+}
+
+@if (_dispose is not null)
+{
+    <CdModal Title="Mark disposed" OnClose="() => _dispose = null">
+        <ChildContent>
+            <EditForm id="disp-form" Model="_dispose" OnValidSubmit="DisposeCase" class="cd-form">
+                <DataAnnotationsValidator />
+                <CdDateField Id="dp-date" Label="Disposal date" @bind-Value="_dispose.DisposalDate" />
+                <div class="cd-field">
+                    <label for="dp-out">Outcome</label>
+                    <InputText id="dp-out" class="form-control" @bind-Value="_dispose.Outcome" maxlength="200" placeholder="For example: Allowed, Dismissed, Settled" />
+                </div>
+            </EditForm>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn-cd btn-cd-secondary" @onclick="() => _dispose = null">Cancel</button>
+            <button type="submit" form="disp-form" class="btn-cd btn-cd-primary">Mark disposed</button>
+        </Footer>
+    </CdModal>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private CaseModel? _d;
+    private bool _notFound;
+    private string? _notes;
+    private IReadOnlyList<TaskItem> _tasks = [];
+    private TaskForm _task = new();
+    private Hearing? _record, _move;
+    private RescheduleForm? _moveForm, _schedule;
+    private DisposeForm? _dispose;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (UserId != Guid.Empty) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _d = await CaseSvc.GetAsync(UserId, Id, Ct);
+        _notFound = _d is null;
+        _notes = _d?.Case.Notes;
+        _tasks = _d is null ? [] : await TaskSvc.ListAsync(UserId, TaskView.Open, Id, Ct);
+        _task = new TaskForm { CaseId = Id, DueDate = _d?.Case.NextHearingDate?.AddDays(-1) is { } dd && dd >= Today ? dd : Today };
+    }
+
+    private async Task Recorded(string message)
+    {
+        _record = null;
+        Toasts.Success(message);
+        await LoadAsync();
+    }
+
+    private async Task Move()
+    {
+        if (await TryAsync(() => HearingSvc.RescheduleAsync(UserId, _move!.HearingId, _moveForm!, _move.RowVersion, Ct),
+                $"Moved to {_moveForm!.NewDate:dd MMM yyyy}"))
+        {
+            _move = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task Schedule()
+    {
+        if (await TryAsync(() => HearingSvc.ScheduleAsync(UserId, Id, _schedule!.NewDate!.Value, _schedule.Reason, Ct),
+                $"Next date {_schedule!.NewDate:dd MMM yyyy}"))
+        {
+            _schedule = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task DisposeCase()
+    {
+        if (await TryAsync(() => CaseSvc.DisposeAsync(UserId, Id, _dispose!, _d!.Case.RowVersion, Ct), "Case marked disposed"))
+        {
+            _dispose = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task ToggleArchive()
+    {
+        var archive = _d!.Case.Status != CaseStatus.Archived;
+        if (await TryAsync(() => CaseSvc.ArchiveAsync(UserId, Id, archive, _d.Case.RowVersion, Ct), archive ? "Case archived" : "Case restored"))
+            await LoadAsync();
+    }
+
+    private async Task Delete()
+    {
+        if (!await JS.InvokeAsync<bool>("cd.confirm", "Delete this case with its hearings and tasks? It is removed for good after 30 days.")) return;
+        if (await TryAsync(() => CaseSvc.DeleteAsync(UserId, Id, Ct), "Case deleted"))
+            Nav.NavigateTo("cases");
+    }
+
+    private async Task SaveNotes()
+    {
+        if (await TryAsync(() => CaseSvc.UpdateNotesAsync(UserId, Id, _notes, _d!.Case.RowVersion, Ct), "Notes saved"))
+            await LoadAsync();
+    }
+
+    private async Task AddTask()
+    {
+        if (await TryAsync(() => TaskSvc.SaveAsync(UserId, _task, Ct), "Task added"))
+            await LoadAsync();
+    }
+
+    private async Task ToggleTask(TaskItem t)
+    {
+        if (await TryAsync(() => TaskSvc.CompleteAsync(UserId, t.TaskId, !t.Done, Ct)))
+            _tasks = await TaskSvc.ListAsync(UserId, TaskView.Open, Id, Ct);
+    }
+}

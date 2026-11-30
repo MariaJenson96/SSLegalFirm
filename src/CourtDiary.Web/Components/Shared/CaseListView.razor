@@ -1,0 +1,68 @@
+@inject NavigationManager Nav
+@if (Result is null)
+{
+    <p class="cd-muted">Loading…</p>
+}
+else if (Result.Items.Count == 0)
+{
+    <div class="cd-empty">@(EmptyText ?? "No cases match.")</div>
+}
+else
+{
+    <div class="cd-table-wrap">
+        <table class="cd-table">
+            <thead>
+                <tr>
+                    <th scope="col">Case number</th>
+                    <th scope="col">Parties</th>
+                    @if (ShowCourt) { <th scope="col">Court</th> }
+                    <th scope="col">Stage</th>
+                    <th scope="col">Next date</th>
+                    <th scope="col"><span class="sr-only">Status</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in Result.Items)
+                {
+                    <tr class="cd-row-link" @onclick="() => Open(c)">
+                        <td><a class="cd-case-link" href="cases/@c.CaseId">@c.DisplayNumber</a>
+                            @if (c.Cnr is not null) { <div class="cd-muted cd-small cd-num">@c.Cnr</div> }
+                        </td>
+                        <td>@c.Parties</td>
+                        @if (ShowCourt) { <td>@c.CourtName</td> }
+                        <td>@(c.Stage ?? "—")</td>
+                        <td class="cd-num">@Fmt(c.NextHearingDate)</td>
+                        <td><CaseStatusBadge Status="c.Status" Next="c.NextHearingDate" Today="Today" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="cd-list-cards">
+        @foreach (var c in Result.Items)
+        {
+            <a class="cd-card cd-case-card" href="cases/@c.CaseId">
+                <div class="cd-row1">
+                    <strong class="cd-num">@c.DisplayNumber</strong>
+                    <CaseStatusBadge Status="c.Status" Next="c.NextHearingDate" Today="Today" />
+                </div>
+                <div>@c.Parties</div>
+                <div class="cd-muted cd-small">
+                    @if (ShowCourt) { @c.CourtName<text> · </text> }@(c.Stage ?? "No stage") · Next <span class="cd-num">@Fmt(c.NextHearingDate)</span>
+                </div>
+            </a>
+        }
+    </div>
+    <Pager Page="Result.Page" PageCount="Result.PageCount" PageSize="Result.PageSize" Total="Result.Total" OnPage="OnPage" />
+}
+
+@code {
+    [Parameter] public PagedResult<CaseListItem>? Result { get; set; }
+    [Parameter] public DateOnly Today { get; set; }
+    [Parameter] public bool ShowCourt { get; set; } = true;
+    [Parameter] public string? EmptyText { get; set; }
+    [Parameter] public EventCallback<int> OnPage { get; set; }
+
+    private void Open(CaseListItem c) => Nav.NavigateTo($"cases/{c.CaseId}");
+    private static string Fmt(DateOnly? d) => d?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "—";
+}

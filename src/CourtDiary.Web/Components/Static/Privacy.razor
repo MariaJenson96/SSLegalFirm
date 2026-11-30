@@ -1,0 +1,37 @@
+@page "/privacy"
+@attribute [AllowAnonymous]
+@layout AuthLayout
+@inject Microsoft.Extensions.Options.IOptions<CourtDiaryOptions> Options
+
+<PageTitle>Privacy notice · Court Diary</PageTitle>
+<article class="cd-legal">
+    <h1>Privacy notice</h1>
+    <p class="cd-muted">Version @Options.Value.ConsentVersion · Under the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025.</p>
+
+    <h2>What we collect</h2>
+    <p>Your mobile number (to sign you in), and what you choose to add: your name, email, Bar Council enrolment number, chamber
+        address, your cases, parties and their phone numbers, hearings, tasks and notes. We also keep sign-in and security logs.</p>
+
+    <h2>Why we use it</h2>
+    <p>Only to run your diary: show your cases and hearings, send the daily list and reminders by email and push notification,
+        and keep your account secure. We do not sell your data or use it for advertising.</p>
+
+    <h2>Where it is kept</h2>
+    <p>On servers in India, encrypted at rest and in transit. Each advocate sees only their own data; notes and cases are never shared
+        with other users.</p>
+
+    <h2>Your rights</h2>
+    <ul>
+        <li><strong>Access and export:</strong> Profile → Export CSV downloads all your cases and hearings.</li>
+        <li><strong>Correction:</strong> edit any case, party or profile detail at any time.</li>
+        <li><strong>Erasure:</strong> Profile → Delete account erases all your data at once. Deleted items are removed from our systems within 30 days.</li>
+        <li><strong>Withdraw consent:</strong> deleting your account withdraws consent and stops all processing.</li>
+    </ul>
+
+    <h2>Grievance officer</h2>
+    <p>@Options.Value.GrievanceOfficer · <a href="mailto:@Options.Value.GrievanceEmail">@Options.Value.GrievanceEmail</a>. We reply within 7 days.
+        If you are not satisfied, you may complain to the Data Protection Board of India.</p>
+
+    <h2>Breaches</h2>
+    <p>If a personal data breach affects you, we will tell you and report it to the Data Protection Board within 72 hours.</p>
+</article>

@@ -1,0 +1,77 @@
+@page "/court-diary/high-court"
+@page "/court-diary/district-court"
+@inherits AppComponentBase
+@inject CaseService CaseSvc
+
+@* One component serves both Court Diary menu routes; it passes court level 1 or 2 to CaseService. *@
+<PageTitle>@Level.Label() · Court Diary</PageTitle>
+
+<div class="cd-page-head">
+    <h1 tabindex="-1">@Level.Label()</h1>
+    <div class="cd-sub">
+        @(Level == CourtLevel.HighCourt
+            ? "Your cases in High Courts."
+            : "Your district-level cases: district and sessions, civil, magistrate and family courts.")
+    </div>
+</div>
+
+<nav class="cd-tabs" aria-label="@Level.Label() filters">
+    @foreach (var v in new[] { CaseView.Upcoming, CaseView.Decided, CaseView.Past })
+    {
+        <button type="button" class="@(_view == v ? "active" : "")" aria-pressed="@(_view == v ? "true" : "false")" @onclick="() => SetView(v)">@v.Label()</button>
+    }
+</nav>
+
+<form class="cd-toolbar" role="search" @onsubmit="() => LoadAsync(1)">
+    <div class="cd-grow">
+        <label class="cd-label" for="lvl-search">Search</label>
+        <input id="lvl-search" type="search" class="form-control" placeholder="Case number or CNR" @bind="_search" maxlength="50" />
+    </div>
+    <button type="submit" class="btn-cd btn-cd-secondary">Search</button>
+</form>
+
+<CaseListView Result="_result" Today="Today" OnPage="LoadAsync" ShowCourt="true"
+              EmptyText="@($"No {_view.Label().ToLowerInvariant()} {Level.Label()} cases.")" />
+
+@code {
+    private CourtLevel Level => Nav.Uri.Contains("/court-diary/high-court", StringComparison.OrdinalIgnoreCase)
+        ? CourtLevel.HighCourt : CourtLevel.DistrictCourt;
+    private CourtLevel? _loadedLevel;
+    private CaseView _view = CaseView.Upcoming;   // the list opens on Upcoming, sorted by next date
+    private string? _search;
+    private PagedResult<CaseListItem>? _result;
+
+    // Both routes use this one component with no route parameters, so moving between them does not set
+    // parameters again; react to the location instead.
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(async () => { await OnParametersSetAsync(); StateHasChanged(); });
+
+    public override void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        base.Dispose();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (UserId == Guid.Empty || _loadedLevel == Level || !Nav.Uri.Contains("/court-diary/", StringComparison.OrdinalIgnoreCase)) return;
+        _loadedLevel = Level;
+        _view = CaseView.Upcoming;
+        _search = null;
+        await LoadAsync(1);
+    }
+
+    private async Task SetView(CaseView v)
+    {
+        _view = v;
+        await LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int page)
+    {
+        _result = null;
+        _result = await CaseSvc.ListByCourtLevelAsync(UserId, Level, _view, _search, page, Ct);
+    }
+}

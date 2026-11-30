@@ -1,0 +1,71 @@
+@page "/print/day/{Date}"
+@attribute [Authorize]
+@layout PrintLayout
+@inject HearingService Hearings
+@inject Microsoft.Extensions.Options.IOptions<CourtDiaryOptions> Options
+
+@* Static, print-ready daily list: A4, black on white, one block per court. *@
+<PageTitle>Daily list @_date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) · Court Diary</PageTitle>
+
+<div class="cd-print">
+    <div class="cd-print-actions">
+        <button type="button" class="btn-cd btn-cd-primary" data-print><Icon Name="print" Size="18" /> Print</button>
+        <a class="btn-cd btn-cd-secondary" href="/">Back to Court Diary</a>
+    </div>
+    <header>
+        <div>
+            <h1>Daily list</h1>
+            <div>@_date.ToString("dddd, dd MMMM yyyy", CultureInfo.InvariantCulture)</div>
+        </div>
+        <div style="text-align:right">
+            <div><strong>@(HttpContext.User.Identity?.Name)</strong></div>
+            <div>@(_items?.Count ?? 0) @((_items?.Count ?? 0) == 1 ? "hearing" : "hearings")</div>
+        </div>
+    </header>
+    @if (_items is null || _items.Count == 0)
+    {
+        <p>No hearings on this day.</p>
+    }
+    else
+    {
+        @foreach (var g in HearingService.GroupByCourt(_items))
+        {
+            <section class="cd-court-block">
+                <h2>@g.CourtName (@g.Items.Count)</h2>
+                <table>
+                    <thead><tr><th style="width:4%">#</th><th style="width:16%">Case no.</th><th style="width:28%">Parties</th><th style="width:18%">Purpose</th><th class="cd-blank">Proceedings / next date</th></tr></thead>
+                    <tbody>
+                        @{ var i = 0; }
+                        @foreach (var h in g.Items)
+                        {
+                            <tr>
+                                <td>@(++i)</td>
+                                <td><strong>@h.DisplayNumber</strong></td>
+                                <td>@h.Parties</td>
+                                <td>@(h.Purpose ?? h.Stage)</td>
+                                <td class="cd-blank">@(h.IsRecorded ? $"{h.Outcome.Label()}: {h.Proceedings}" : "")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public string Date { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private DateOnly _date;
+    private IReadOnlyList<HearingListItem>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!DateOnly.TryParseExact(Date, "yyyy-MM-dd", out _date))
+        {
+            HttpContext.Response.StatusCode = 404;
+            return;
+        }
+        _items = await Hearings.ListByDateAsync(HttpContext.User.UserId(), _date, HttpContext.RequestAborted);
+    }
+}

@@ -1,0 +1,55 @@
+@page "/signin"
+@inject AuthService Auth
+@inject IDataProtectionProvider DataProtection
+@inject NavigationManager Nav
+
+<PageTitle>Sign in · Court Diary</PageTitle>
+
+<div class="cd-auth-card">
+    <h1>Sign in</h1>
+    <p class="cd-muted">Your legal diary: cases, hearings, next dates and the 8:00 AM daily list.</p>
+
+    @if (SignedOut == 1) { <div class="cd-alert-success" role="status">You are signed out.</div> }
+    @if (_error is not null) { <div class="cd-alert-error" role="alert">@_error</div> }
+
+    <EditForm Model="Input" FormName="signin" OnValidSubmit="SendAsync" method="post" class="cd-form" Enhance="false">
+        <DataAnnotationsValidator />
+        <div class="cd-field">
+            <label for="mobile">Mobile number</label>
+            <InputText id="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" class="form-control cd-num"
+                       placeholder="98765 43210" maxlength="16" @bind-Value="Input.Mobile" autofocus />
+            <ValidationMessage For="() => Input.Mobile" />
+            <div class="cd-hint">We send a 6-digit code by SMS.</div>
+        </div>
+        <button type="submit" class="btn-cd btn-cd-primary" style="width:100%">Send code</button>
+    </EditForm>
+    <p class="cd-muted cd-small" style="margin-top:16px">New here? The same steps create your account. By continuing you agree to the
+        <a href="/terms">terms</a> and confirm you have read the <a href="/privacy">privacy notice</a>.</p>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "signin")] private SignInInput Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] private int? SignedOut { get; set; }
+    private string? _error;
+
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task SendAsync()
+    {
+        try
+        {
+            var sent = await Auth.RequestOtpAsync(Input.Mobile, HttpContext.RequestAborted);
+            new OtpState(sent.Mobile, sent.IsNewUser, OtpState.SafeReturnUrl(ReturnUrl)).Write(HttpContext, DataProtection);
+            Nav.NavigateTo("/signin/verify");
+        }
+        catch (BusinessRuleException ex) { _error = ex.Message; }
+    }
+
+    private sealed class SignInInput
+    {
+        [Required(ErrorMessage = "Enter your mobile number.")]
+        public string Mobile { get; set; } = "";
+    }
+}

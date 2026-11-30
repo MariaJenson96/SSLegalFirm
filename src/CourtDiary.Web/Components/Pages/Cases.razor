@@ -1,0 +1,101 @@
+@page "/cases"
+@inherits AppComponentBase
+@inject CaseService CaseSvc
+@inject IJSRuntime JS
+
+<PageTitle>Cases · Court Diary</PageTitle>
+
+<div class="cd-page-head">
+    <h1 tabindex="-1">Cases</h1>
+    <div class="cd-actions">
+        <a class="btn-cd btn-cd-primary" href="cases/new" title="New case (N)"><Icon Name="plus" Size="18" /> New case</a>
+    </div>
+</div>
+
+<nav class="cd-tabs" aria-label="Case filters">
+    @foreach (var v in Views)
+    {
+        <a href="@Url(view: v, page: 1)" class="@(View == v ? "active" : "")" aria-current="@(View == v ? "page" : null)">@v.Label()</a>
+    }
+</nav>
+
+<form class="cd-toolbar" role="search" @onsubmit="ApplySearch">
+    <div class="cd-grow">
+        <label class="cd-label" for="case-search">Search</label>
+        <input id="case-search" type="search" class="form-control" placeholder="Case number, CNR, client, party or court"
+               @bind="_search" />
+    </div>
+    <div>
+        <label class="cd-label" for="case-court">Court</label>
+        <select id="case-court" class="form-select" value="@(Court?.ToString() ?? "")" @onchange="CourtChanged">
+            <option value="">All courts</option>
+            @foreach (var c in _courts)
+            {
+                <option value="@c.CourtId">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div>
+        <label class="cd-label" for="case-type">Case type</label>
+        <select id="case-type" class="form-select" value="@(Type ?? "")" @onchange="TypeChanged">
+            <option value="">All types</option>
+            @foreach (var t in CaseService.CommonCaseTypes)
+            {
+                <option value="@t">@t</option>
+            }
+        </select>
+    </div>
+    <button type="submit" class="btn-cd btn-cd-secondary">Search</button>
+</form>
+
+<CaseListView Result="_result" Today="Today" OnPage="GoToPage"
+              EmptyText="@(string.IsNullOrWhiteSpace(Q) ? "No cases here yet. Add your first case with New case." : $"No cases match “{Q}”.")" />
+
+@code {
+    private static readonly CaseView[] Views =
+        [CaseView.All, CaseView.Upcoming, CaseView.Past, CaseView.DateAwaited, CaseView.Decided, CaseView.Archived];
+
+    [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public string? ViewParam { get; set; }
+    [SupplyParameterFromQuery(Name = "court")] public Guid? Court { get; set; }
+    [SupplyParameterFromQuery(Name = "type")] public string? Type { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? PageParam { get; set; }
+    [SupplyParameterFromQuery(Name = "focus")] public int? Focus { get; set; }
+
+    private CaseView View => Enum.TryParse<CaseView>(ViewParam, true, out var v) ? v : CaseView.All;
+    private PagedResult<CaseListItem>? _result;
+    private IReadOnlyList<Court> _courts = [];
+    private string? _search;
+
+    protected override async Task OnUserReadyAsync() => _courts = await CaseSvc.ListCourtsAsync(UserId, Ct);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (UserId == Guid.Empty) return;
+        _search = Q;
+        _result = null;
+        _result = await CaseSvc.ListAsync(UserId, new CaseQuery(View, Q, Court, Type, Math.Max(1, PageParam ?? 1)), Ct);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Focus == 1) await JS.InvokeVoidAsync("cd.focus", "#case-search");
+    }
+
+    private string Url(CaseView? view = null, int? page = null, string? q = null, Guid? court = null, string? type = null, bool clearCourt = false, bool clearType = false) =>
+        Nav.GetUriWithQueryParameters("cases", new Dictionary<string, object?>
+        {
+            ["q"] = string.IsNullOrWhiteSpace(q ?? Q) ? null : (q ?? Q),
+            ["view"] = (view ?? View) == CaseView.All ? null : (view ?? View).ToString().ToLowerInvariant(),
+            ["court"] = clearCourt ? null : court ?? Court,
+            ["type"] = clearType ? null : type ?? Type,
+            ["page"] = (page ?? PageParam) is > 1 ? page ?? PageParam : null
+        });
+
+    private void ApplySearch() => Nav.NavigateTo(Url(q: _search?.Trim() ?? "", page: 1));
+    private void GoToPage(int p) => Nav.NavigateTo(Url(page: p));
+    private void CourtChanged(ChangeEventArgs e) =>
+        Nav.NavigateTo(Guid.TryParse(e.Value?.ToString(), out var id) ? Url(court: id, page: 1) : Url(clearCourt: true, page: 1));
+    private void TypeChanged(ChangeEventArgs e) =>
+        Nav.NavigateTo(string.IsNullOrEmpty(e.Value?.ToString()) ? Url(clearType: true, page: 1) : Url(type: e.Value!.ToString(), page: 1));
+}

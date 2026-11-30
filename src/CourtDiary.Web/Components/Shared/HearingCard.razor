@@ -1,0 +1,34 @@
+<div class="cd-card cd-hearing @(Item.IsRecorded ? "" : "")">
+    <div>
+        <a class="cd-case-no" href="cases/@Item.CaseId">@Item.DisplayNumber</a>
+        @if (ShowDate) { <span class="cd-muted cd-small cd-num"> · @Item.HearingDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</span> }
+        <div>@Item.Parties</div>
+        <div class="cd-meta">
+            @if (ShowCourt) { @Item.CourtName<text> · </text> }
+            @(Item.Purpose ?? Item.Stage ?? "No purpose set")@(Item.JudgeName is null ? "" : " · " + Item.JudgeName)
+        </div>
+    </div>
+    <div class="cd-actions">
+        @if (Item.IsRecorded)
+        {
+            <CdBadge Kind="@(Item.Outcome == HearingOutcome.Disposed ? "disposed" : "success")">@Item.Outcome.Label()</CdBadge>
+        }
+        else
+        {
+            if (Pending) { <CdBadge Kind="pending">Pending</CdBadge> }
+            <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="() => OnRecord.InvokeAsync(Item)"
+                    aria-label="Record proceedings for @Item.DisplayNumber">Record</button>
+        }
+    </div>
+    @if (Item.IsRecorded && !string.IsNullOrWhiteSpace(Item.Proceedings))
+    {
+        <div class="cd-proc cd-pre">@Item.Proceedings</div>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public HearingListItem Item { get; set; } = default!;
+    [Parameter] public bool ShowDate { get; set; }
+    [Parameter] public bool ShowCourt { get; set; }
+    [Parameter] public bool Pending { get; set; }
+    [Parameter] public EventCallback<HearingListItem> OnRecord { get; set; }
+}
