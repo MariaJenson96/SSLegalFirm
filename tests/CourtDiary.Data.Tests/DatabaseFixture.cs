@@ -20,8 +20,7 @@ public sealed class DatabaseFixture : IAsyncLifetime
     {
         if (Server is null) return;
         ConnectionString = new SqlConnectionStringBuilder(Server) { InitialCatalog = _dbName }.ConnectionString;
-        var scripts = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../db/CourtDiary.Database"));
-        await DatabaseDeployer.DeployAsync(ConnectionString, scripts, createDatabase: true, _ => { });
+        await new DatabaseMigrator(ConnectionString).MigrateAsync(createDatabase: true);
         Db = new SqlConnectionFactory(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:CourtDiary"] = ConnectionString }).Build());
     }

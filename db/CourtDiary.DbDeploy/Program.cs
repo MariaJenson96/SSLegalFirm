@@ -1,21 +1,22 @@
-// Creates or updates the Court Diary database from the scripts in db/CourtDiary.Database.
-// The scripts can be run again safely, so run this on every release.
+// Creates or updates the Court Diary database. Use it for production or CI.
+// (In Development the web app does this by itself when it starts.)
 //
 // Usage:
-//   dotnet run --project db/CourtDiary.DbDeploy -- "<connection string>" [--create] [--scripts <folder>]
+//   dotnet run --project db/CourtDiary.DbDeploy -- "<connection string>" [--create]
+//
+//   --create   also create the database if it does not exist
+
+using CourtDiary.Data;
 
 string? connectionString = null;
-string? scriptsFolder = null;
 bool createDatabase = false;
 
-for (int i = 0; i < args.Length; i++)
+foreach (var arg in args)
 {
-    if (args[i] == "--create")
+    if (arg == "--create")
         createDatabase = true;
-    else if (args[i] == "--scripts" && i + 1 < args.Length)
-        scriptsFolder = args[++i];
     else
-        connectionString = args[i];
+        connectionString = arg;
 }
 
 connectionString ??= Environment.GetEnvironmentVariable("COURTDIARY_DB");
@@ -25,6 +26,6 @@ if (connectionString == null)
     return 1;
 }
 
-scriptsFolder ??= DatabaseDeployer.FindScriptsFolder();
-await DatabaseDeployer.DeployAsync(connectionString, scriptsFolder, createDatabase, Console.WriteLine);
+var migrator = new DatabaseMigrator(connectionString, Console.WriteLine);
+await migrator.MigrateAsync(createDatabase);
 return 0;

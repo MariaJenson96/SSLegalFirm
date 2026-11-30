@@ -18,26 +18,51 @@ Built as specified in *Court Diary Web: Web Application Document (Blazor + SQL S
 
 ## Run it locally
 
-You need the .NET 10 SDK and a SQL Server 2022+ (Docker is easiest).
+You need the .NET 10 SDK and SQL Server: LocalDB (comes with Visual Studio), SQL Express, a full SQL Server, or Docker.
 
-```bash
-docker run -d --name courtdiary-sql -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=CourtDiary!Dev2026' -p 1433:1433 mcr.microsoft.com/mssql/server:2022-latest
-```
+1. Put your SQL Server in `src/CourtDiary.Web/appsettings.Development.json`, for example:
 
-```bash
-dotnet run --project db/CourtDiary.DbDeploy -- "Server=localhost,1433;Database=CourtDiary;User Id=sa;Password=CourtDiary!Dev2026;TrustServerCertificate=True" --create
-```
+   ```json
+   "CourtDiary": "Server=(localdb)\\MSSQLLocalDB;Database=CourtDiary;Trusted_Connection=True;TrustServerCertificate=True"
+   ```
 
-```bash
-dotnet run --project src/CourtDiary.Web --launch-profile http
-```
+2. Run the app (in Visual Studio pick the **http** profile and press F5):
+
+   ```bash
+   dotnet run --project src/CourtDiary.Web --launch-profile http
+   ```
+
+**That's all for the database.** When the app starts in Development it creates the `CourtDiary` database if it is
+missing and applies any new migrations (`Database:MigrateOnStartup` is `true` in `appsettings.Development.json`).
+The log shows what it did, for example `Applied migration 0001_CreateTables.sql` or `Database is up to date`.
 
 Open <http://localhost:5080>. In Development there is no SMS provider: the 6-digit code is shown on the
 verify page and written to the log. The number `9000000009` becomes Admin when it signs in
 (`CourtDiary:AdminMobiles` in `appsettings.Development.json`). Daily-list emails are written as HTML files to
 `src/CourtDiary.Web/App_Data/mail`, and a development VAPID key pair for web push is generated in `App_Data`.
 
-The deployer is idempotent (tables are created if missing, procedures use `CREATE OR ALTER`), so run it on every release.
+## Database migrations
+
+The scripts live in `db/CourtDiary.Database` and are built into `CourtDiary.Data.dll`:
+
+| Folder | When it runs |
+|---|---|
+| `Migrations/` | Once per database, in name order. Each applied script is recorded in `dbo.SchemaVersions`. |
+| `StoredProcedures/` | Every time (`CREATE OR ALTER`), so just edit the file. |
+| `Security/` | Every time (safe to repeat). |
+
+**To change the schema**, add a new file to `Migrations/` with the next number, for example
+`0004_AddCaseFees.sql`, and start the app. Never edit a migration that has already run: add a new one instead.
+See `db/CourtDiary.Database/README.md` for an example.
+
+**In production** the app's database user can only run stored procedures, so `MigrateOnStartup` is `false` in
+`appsettings.json`. Run the migration tool with an admin login before deploying the new app:
+
+```bash
+dotnet run --project db/CourtDiary.DbDeploy -- "<connection string>" --create
+```
+
+`--create` also creates the database if it does not exist.
 
 ## Tests
 
@@ -73,10 +98,10 @@ CourtDiary.slnx
 │  │  ├─ Infrastructure/      cookie auth + revalidation, SMS/email/web-push senders, security headers, health check
 │  │  └─ wwwroot/             css/theme.css, js/app.js, service-worker.js, manifest, self-hosted fonts, icons, sounds
 │  ├─ CourtDiary.Core/       Models (records), forms + validation rules, services, repository interfaces
-│  └─ CourtDiary.Data/       SqlConnectionFactory, ADO.NET repositories, hand-written row mapping
+│  └─ CourtDiary.Data/       SqlConnectionFactory, ADO.NET repositories, DatabaseMigrator
 ├─ db/
-│  ├─ CourtDiary.Database/   Tables/ (11), Types/ (PartyList TVP), StoredProcedures/ (46), Seed/, Security/
-│  └─ CourtDiary.DbDeploy/   console deployer
+│  ├─ CourtDiary.Database/   Migrations/ (tables, PartyList type, seed courts), StoredProcedures/ (46), Security/
+│  └─ CourtDiary.DbDeploy/   command-line migration tool (production / CI)
 ├─ tests/                    Core.Tests, Data.Tests (xUnit v3), e2e/smoke.js
 └─ docs/screenshots/
 ```
@@ -111,7 +136,7 @@ These parts of the document need your accounts or infrastructure and are stubbed
 - **Email:** set `Email:SmtpHost` etc. (or swap in Azure Communication Services behind `IEmailSender`).
 - **Web push:** set `Push:PublicKey` / `Push:PrivateKey` (VAPID) from Key Vault.
 - **Data Protection keys** are persisted to a folder; for multiple App Service instances use Blob Storage + Key Vault.
-- **Database project:** the schema ships as idempotent scripts + a deployer instead of an SDK-style `.sqlproj`/DACPAC,
+- **Database project:** the schema ships as numbered migration scripts + a small migrator instead of an SDK-style `.sqlproj`/DACPAC,
   and tests are xUnit integration tests instead of tSQLt. bUnit tests, `.resx` localization, GitHub Actions and
   Azure SignalR Service are not included.
 - Grant the app's database user only `EXECUTE` via the `app_executor` role in `db/CourtDiary.Database/Security`.

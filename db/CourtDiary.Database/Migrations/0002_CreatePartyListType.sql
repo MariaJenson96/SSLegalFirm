@@ -8,3 +8,5 @@ CREATE TYPE dbo.PartyList AS TABLE (
     Side    tinyint          NULL,      -- 1 Petitioner, 2 Respondent
     SortOrder int            NOT NULL DEFAULT 0
 );
+
+GO

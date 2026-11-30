@@ -18,7 +18,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CourtDiary.Data\CourtDiary.Data.csproj" />
-    <ProjectReference Include="..\..\db\CourtDiary.DbDeploy\CourtDiary.DbDeploy.csproj" />
   </ItemGroup>
 
 </Project>

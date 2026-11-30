@@ -7,6 +7,11 @@
   <ItemGroup>
     <ProjectReference Include="..\CourtDiary.Core\CourtDiary.Core.csproj" />
   </ItemGroup>
+  <!-- The database scripts are built into this DLL so the migrator can always find them. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\db\CourtDiary.Database\**\*.sql"
+                      LogicalName="CourtDiary.Database/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CsvHelper" Version="34.1.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />

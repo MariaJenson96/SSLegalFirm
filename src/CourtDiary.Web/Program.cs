@@ -117,6 +117,25 @@ if (!string.IsNullOrWhiteSpace(config["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
 
 var app = builder.Build();
 
+// Create or update the database when the app starts (on in Development, see appsettings.Development.json).
+// In production the app's database user can only run procedures, so use db/CourtDiary.DbDeploy there.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    var connectionString = app.Configuration.GetConnectionString("CourtDiary")!;
+    var migrator = new DatabaseMigrator(connectionString, message => app.Logger.LogInformation("{Message}", message));
+    try
+    {
+        await migrator.MigrateAsync(createDatabase: true);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogCritical(ex,
+            "Could not create or update the database. Check ConnectionStrings:CourtDiary in appsettings.Development.json " +
+            "and that SQL Server is running.");
+        throw;
+    }
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
