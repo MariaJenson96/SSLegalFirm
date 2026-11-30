@@ -1,16 +1,17 @@
 using System.Threading.RateLimiting;
-using CourtDiary.Core.Abstractions;
-using CourtDiary.Core.Models;
-using CourtDiary.Core.Services;
-using CourtDiary.Data;
 using CourtDiary.Web.BackgroundJobs;
 using CourtDiary.Web.Components;
+using CourtDiary.Web.Database;
 using CourtDiary.Web.Infrastructure;
+using CourtDiary.Web.Models;
+using CourtDiary.Web.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 
-var builder = WebApplication.CreateBuilder(args);
+// "--migrate" means: update the database and exit (see below). Keep it out of the normal settings.
+bool migrateOnly = args.Contains("--migrate");
+var builder = WebApplication.CreateBuilder(args.Where(a => a != "--migrate").ToArray());
 var config = builder.Configuration;
 var appDataFolder = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
 
@@ -70,14 +71,16 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
-// Database access (repositories call stored procedures)
-builder.Services.AddCourtDiaryData();
+// Database
+builder.Services.AddSingleton<SqlConnectionFactory>();
+builder.Services.AddSingleton<DatabaseMaintenance>();
 
-// Services
+// Services (each one calls its stored procedures directly)
 builder.Services.Configure<CourtDiaryOptions>(config.GetSection(CourtDiaryOptions.Section));
 builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CaseService>();
+builder.Services.AddScoped<CourtService>();
 builder.Services.AddScoped<HearingService>();
 builder.Services.AddScoped<CalendarService>();
 builder.Services.AddScoped<TaskService>();
@@ -86,6 +89,7 @@ builder.Services.AddScoped<ProfileService>();
 builder.Services.AddScoped<PushService>();
 builder.Services.AddScoped<DigestService>();
 builder.Services.AddScoped<ReminderService>();
+builder.Services.AddScoped<AdminService>();
 
 // SMS, email and push
 builder.Services.AddSingleton(config.GetSection("Email").Get<EmailOptions>() ?? new EmailOptions());
@@ -117,9 +121,10 @@ if (!string.IsNullOrWhiteSpace(config["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
 
 var app = builder.Build();
 
-// Create or update the database when the app starts (on in Development, see appsettings.Development.json).
-// In production the app's database user can only run procedures, so use db/CourtDiary.DbDeploy there.
-if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+// Create or update the database:
+//   - when the app starts, if Database:MigrateOnStartup is true (it is in appsettings.Development.json)
+//   - or on demand with:  dotnet run -- --migrate   (updates the database and exits; use it for production)
+if (migrateOnly || app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     var connectionString = app.Configuration.GetConnectionString("CourtDiary")!;
     var migrator = new DatabaseMigrator(connectionString, message => app.Logger.LogInformation("{Message}", message));
@@ -134,6 +139,9 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
             "and that SQL Server is running.");
         throw;
     }
+
+    if (migrateOnly)
+        return;
 }
 
 if (!app.Environment.IsDevelopment())

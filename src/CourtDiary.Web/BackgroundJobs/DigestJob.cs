@@ -1,5 +1,5 @@
-using CourtDiary.Core.Models;
-using CourtDiary.Core.Services;
+using CourtDiary.Web.Models;
+using CourtDiary.Web.Services;
 
 namespace CourtDiary.Web.BackgroundJobs;
 

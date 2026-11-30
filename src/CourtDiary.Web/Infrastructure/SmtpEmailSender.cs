@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Mail;
-using CourtDiary.Core.Abstractions;
+using CourtDiary.Web.Services;
 
 namespace CourtDiary.Web.Infrastructure;
 

@@ -3,8 +3,8 @@
 @page "/admin/courts"
 @attribute [Authorize(Policy = CdClaims.AdminPolicy)]
 @inherits AppComponentBase
-@inject CourtDiary.Core.Abstractions.IAdminRepository AdminRepo
-@inject CourtDiary.Core.Abstractions.ICourtRepository CourtRepo
+@inject AdminService AdminSvc
+@inject CourtService CourtSvc
 @inject IJSRuntime JS
 
 <PageTitle>Admin · Court Diary</PageTitle>
@@ -124,25 +124,25 @@ else
     protected override async Task OnParametersSetAsync()
     {
         if (UserId == Guid.Empty || !Nav.ToBaseRelativePath(Nav.Uri).StartsWith("admin")) return;
-        if (Section == "overview") _stats = await AdminRepo.StatsAsync(Ct);
-        if (Section == "courts") _courts = await CourtRepo.ListAsync(null, true, Ct);
+        if (Section == "overview") _stats = await AdminSvc.StatsAsync(Ct);
+        if (Section == "courts") _courts = await CourtSvc.ListAsync(null, true, Ct);
     }
 
-    private async Task Lookup() => _users = string.IsNullOrWhiteSpace(_term) ? [] : await AdminRepo.LookupAsync(_term.Trim(), Ct);
+    private async Task Lookup() => _users = string.IsNullOrWhiteSpace(_term) ? [] : await AdminSvc.LookupAsync(_term.Trim(), Ct);
 
     private async Task AddCourt()
     {
-        if (await TryAsync(() => CourtRepo.CreateAsync(null, true, _court, Ct), "Court added"))
+        if (await TryAsync(() => CourtSvc.CreateAsync(null, true, _court, Ct), "Court added"))
         {
             _court = new() { CourtType = _court.CourtType, State = _court.State };
-            _courts = await CourtRepo.ListAsync(null, true, Ct);
+            _courts = await CourtSvc.ListAsync(null, true, Ct);
         }
     }
 
     private async Task RemoveCourt(Court c)
     {
         if (!await JS.InvokeAsync<bool>("cd.confirm", $"Remove “{c.Name}” from the court list? Existing cases keep it.")) return;
-        if (await TryAsync(() => CourtRepo.DeleteAsync(null, true, c.CourtId, Ct), "Court removed"))
-            _courts = await CourtRepo.ListAsync(null, true, Ct);
+        if (await TryAsync(() => CourtSvc.DeleteAsync(null, true, c.CourtId, Ct), "Court removed"))
+            _courts = await CourtSvc.ListAsync(null, true, Ct);
     }
 }

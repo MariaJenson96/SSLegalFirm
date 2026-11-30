@@ -6,8 +6,8 @@ search, CSV export, and the **Court Diary** menu (High Court, District Court, No
 Built as specified in *Court Diary Web: Web Application Document (Blazor + SQL Server)*:
 
 - **.NET 10 Blazor Web App, Interactive Server** render mode. Razor components call C# services in-process.
-- **No Web API, no Entity Framework, no LINQ to SQL.** Services call repositories that run **SQL Server stored
-  procedures through ADO.NET** (`Microsoft.Data.SqlClient`) with typed parameters.
+- **One project, no Web API, no Entity Framework.** Pages call services, and each service runs its
+  **SQL Server stored procedures through ADO.NET** (`Microsoft.Data.SqlClient`) with typed parameters.
 - Sign-in with **mobile number + OTP**, then a cookie (own `Users` table, not ASP.NET Core Identity).
 - Theme: black `#010101`, white `#FFFFFF`, gold `#C6A054`, with the contrast-safe derived tokens from section 6.
 
@@ -43,7 +43,7 @@ verify page and written to the log. The number `9000000009` becomes Admin when i
 
 ## Database migrations
 
-The scripts live in `db/CourtDiary.Database` and are built into `CourtDiary.Data.dll`:
+The scripts live in `src/CourtDiary.Web/Database/Scripts` and are built into the app:
 
 | Folder | When it runs |
 |---|---|
@@ -53,16 +53,17 @@ The scripts live in `db/CourtDiary.Database` and are built into `CourtDiary.Data
 
 **To change the schema**, add a new file to `Migrations/` with the next number, for example
 `0004_AddCaseFees.sql`, and start the app. Never edit a migration that has already run: add a new one instead.
-See `db/CourtDiary.Database/README.md` for an example.
+See `src/CourtDiary.Web/Database/README.md` for an example.
 
 **In production** the app's database user can only run stored procedures, so `MigrateOnStartup` is `false` in
-`appsettings.json`. Run the migration tool with an admin login before deploying the new app:
+`appsettings.json`. Before deploying a new version, run the app once with `--migrate` and an admin login.
+It creates the database if needed, applies new migrations and exits:
 
 ```bash
-dotnet run --project db/CourtDiary.DbDeploy -- "<connection string>" --create
+dotnet run --project src/CourtDiary.Web -- --migrate --ConnectionStrings:CourtDiary="<admin connection string>"
 ```
 
-`--create` also creates the database if it does not exist.
+On a server you can run the published app the same way: `CourtDiary.Web.exe --migrate`.
 
 ## Tests
 
@@ -70,11 +71,13 @@ dotnet run --project db/CourtDiary.DbDeploy -- "<connection string>" --create
 dotnet test
 ```
 
-- `tests/CourtDiary.Core.Tests`: date rules, phone rules, IST handling, form validation, calendar grid, digest formatting.
-- `tests/CourtDiary.Data.Tests`: repositories **and stored procedures against a real SQL Server**: OTP lock-out,
-  consent, table-valued parameters, two-user data isolation (ID guessing), RowVersion concurrency, error 50001,
+`tests/CourtDiary.Tests` has two kinds of tests:
+
+- Plain unit tests: date rules, phone rules, IST handling, form validation, calendar grid, digest formatting.
+- Database tests: the services **and stored procedures against a real SQL Server**: migrations, OTP lock-out,
+  consent, parties, two-user data isolation (ID guessing), RowVersion concurrency, error 50001,
   court-level views, bulk shift, CSV export (UTF-8 BOM, formula-injection escaping), account erasure, reminder
-  claiming, and digest send-once. Each run deploys into a throwaway database and drops it. They are skipped unless you set:
+  claiming, and digest send-once. Each run creates a throwaway database and drops it. They are skipped unless you set:
 
 ```bash
 export COURTDIARY_TEST_SQL="Server=localhost,1433;User Id=sa;Password=CourtDiary!Dev2026;TrustServerCertificate=True"
@@ -88,26 +91,26 @@ export COURTDIARY_TEST_SQL="Server=localhost,1433;User Id=sa;Password=CourtDiary
 ```
 CourtDiary.slnx
 ├─ src/
-│  ├─ CourtDiary.Web/        Blazor Web App (UI, startup, auth, background jobs, PWA)
-│  │  ├─ Components/Layout/   MainLayout, CourtDiaryMenu, NotesDialog, ToastHost, ReconnectModal, AuthLayout
-│  │  ├─ Components/Pages/    Today, Cases, CaseEdit, CaseDetail, Calendar, Tasks, Profile, CourtLevelCases, Admin
-│  │  ├─ Components/Account/  SignIn, VerifyOtp, SignOut (static rendering)
-│  │  ├─ Components/Static/   PrintDay, Privacy, Terms (static rendering)
-│  │  ├─ Components/Shared/   CdBadge, CdDateField, CdModal, HearingCard, CaseListView, RecordProceedingsDialog, Pager
-│  │  ├─ BackgroundJobs/      DigestJob, TaskReminderJob, PurgeJob (PeriodicTimer + sp_getapplock, 3 retries)
-│  │  ├─ Infrastructure/      cookie auth + revalidation, SMS/email/web-push senders, security headers, health check
-│  │  └─ wwwroot/             css/theme.css, js/app.js, service-worker.js, manifest, self-hosted fonts, icons, sounds
-│  ├─ CourtDiary.Core/       Models (records), forms + validation rules, services, repository interfaces
-│  └─ CourtDiary.Data/       SqlConnectionFactory, ADO.NET repositories, DatabaseMigrator
-├─ db/
-│  ├─ CourtDiary.Database/   Migrations/ (tables, PartyList type, seed courts), StoredProcedures/ (46), Security/
-│  └─ CourtDiary.DbDeploy/   command-line migration tool (production / CI)
-├─ tests/                    Core.Tests, Data.Tests (xUnit v3), e2e/smoke.js
+│  └─ CourtDiary.Web/        The whole app (one project)
+│     ├─ Models/              Plain classes: cases, hearings, tasks, notes, users
+│     ├─ Forms/               Form classes with validation rules
+│     ├─ Services/            CaseService, HearingService, TaskService, NoteService, AuthService, ... (they call the stored procedures)
+│     ├─ Database/            SqlConnectionFactory, Db helpers, DatabaseMigrator
+│     │  └─ Scripts/          Migrations/ (tables, PartyList type, seed courts), StoredProcedures/ (46), Security/
+│     ├─ Components/Layout/   MainLayout, CourtDiaryMenu, NotesDialog, ToastHost, ReconnectModal, AuthLayout
+│     ├─ Components/Pages/    Today, Cases, CaseEdit, CaseDetail, Calendar, Tasks, Profile, CourtLevelCases, Admin
+│     ├─ Components/Account/  SignIn, VerifyOtp, SignOut (static rendering)
+│     ├─ Components/Static/   PrintDay, Privacy, Terms (static rendering)
+│     ├─ Components/Shared/   CdBadge, CdDateField, CdModal, HearingCard, CaseListView, RecordProceedingsDialog, Pager
+│     ├─ BackgroundJobs/      DigestJob, TaskReminderJob, PurgeJob (PeriodicTimer + sp_getapplock, 3 retries)
+│     ├─ Infrastructure/      cookie auth + revalidation, SMS/email/web-push senders, security headers, health check
+│     └─ wwwroot/             css/theme.css, js/app.js, service-worker.js, manifest, self-hosted fonts, icons, sounds
+├─ tests/                    CourtDiary.Tests (xUnit v3), e2e/smoke.js
 └─ docs/screenshots/
 ```
 
-Layering follows the document: pages → Core services → Data repositories → stored procedures. A component never
-opens a `SqlConnection`; each repository call opens a pooled connection, runs one procedure and closes it.
+Pages call services, and services call the stored procedures. A page never opens a `SqlConnection` itself;
+each service method opens a pooled connection, runs one procedure and closes it.
 The signed-in `UserId` comes only from the auth cookie and is passed to every procedure as `@UserId`.
 
 ## What is implemented
@@ -139,5 +142,5 @@ These parts of the document need your accounts or infrastructure and are stubbed
 - **Database project:** the schema ships as numbered migration scripts + a small migrator instead of an SDK-style `.sqlproj`/DACPAC,
   and tests are xUnit integration tests instead of tSQLt. bUnit tests, `.resx` localization, GitHub Actions and
   Azure SignalR Service are not included.
-- Grant the app's database user only `EXECUTE` via the `app_executor` role in `db/CourtDiary.Database/Security`.
+- Grant the app's database user only `EXECUTE` via the `app_executor` role in `src/CourtDiary.Web/Database/Scripts/Security`.
 - Application Insights switches on when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set.

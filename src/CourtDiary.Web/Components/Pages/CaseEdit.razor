@@ -2,6 +2,7 @@
 @page "/cases/{Id:guid}/edit"
 @inherits AppComponentBase
 @inject CaseService CaseSvc
+@inject CourtService CourtSvc
 
 <PageTitle>@(IsNew ? "New case" : "Edit case") · Court Diary</PageTitle>
 
@@ -170,7 +171,7 @@ else
 
     protected override async Task OnUserReadyAsync()
     {
-        _courts = await CaseSvc.ListCourtsAsync(UserId, Ct);
+        _courts = await CourtSvc.ListAsync(UserId, false, Ct);
         if (IsNew)
         {
             _form = new CaseForm { CaseYear = (short)Today.Year, Parties = [new() { Role = PartyRole.Client }, new() { Role = PartyRole.OppositeParty }] };
@@ -198,9 +199,9 @@ else
     private async Task SaveCourt()
     {
         Guid id = default;
-        if (await TryAsync(async () => id = await CaseSvc.AddCustomCourtAsync(UserId, _addCourt!, Ct), "Court added"))
+        if (await TryAsync(async () => id = await CourtSvc.CreateAsync(UserId, false, _addCourt!, Ct), "Court added"))
         {
-            _courts = await CaseSvc.ListCourtsAsync(UserId, Ct);
+            _courts = await CourtSvc.ListAsync(UserId, false, Ct);
             _form!.CourtId = id;
             _addCourt = null;
         }

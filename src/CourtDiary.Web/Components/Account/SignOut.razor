@@ -1,5 +1,5 @@
 @page "/signout"
-@inject CourtDiary.Core.Abstractions.IUserRepository Users
+@inject ProfileService Profiles
 @inject NavigationManager Nav
 
 <PageTitle>Sign out · Court Diary</PageTitle>
@@ -40,7 +40,7 @@
         Input ??= new();
         // After "Delete account" the user no longer exists, so remove the cookie.
         if (Deleted == 1 && HttpContext.User.Identity?.IsAuthenticated == true
-            && await Users.GetAsync(HttpContext.User.UserId(), HttpContext.RequestAborted) == null)
+            && await Profiles.GetAsync(HttpContext.User.UserId(), HttpContext.RequestAborted) == null)
         {
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             _deleted = true;
@@ -51,7 +51,7 @@
     {
         var userId = HttpContext.User.UserId();
         if ((Input.Everywhere || Input.Scope == "everywhere") && userId != Guid.Empty)
-            await Users.SignOutEverywhereAsync(userId, HttpContext.RequestAborted);
+            await Profiles.SignOutEverywhereAsync(userId, HttpContext.RequestAborted);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         Nav.NavigateTo("/signin?signedOut=1", forceLoad: true);
     }

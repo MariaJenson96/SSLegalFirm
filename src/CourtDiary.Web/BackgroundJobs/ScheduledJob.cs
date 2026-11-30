@@ -1,4 +1,4 @@
-using CourtDiary.Core.Abstractions;
+using CourtDiary.Web.Database;
 
 namespace CourtDiary.Web.BackgroundJobs;
 
@@ -47,7 +47,7 @@ public abstract class ScheduledJob : BackgroundService
             try
             {
                 using var scope = _scopes.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<IMaintenanceRepository>();
+                var db = scope.ServiceProvider.GetRequiredService<DatabaseMaintenance>();
 
                 bool ran = await db.RunExclusiveAsync(Name, t => RunAsync(scope.ServiceProvider, t), ct);
                 if (!ran)

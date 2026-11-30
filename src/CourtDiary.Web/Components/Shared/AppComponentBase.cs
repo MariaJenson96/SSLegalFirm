@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
-using CourtDiary.Core.Models;
+using CourtDiary.Web.Models;
 using CourtDiary.Web.Infrastructure;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;

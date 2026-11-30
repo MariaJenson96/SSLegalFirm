@@ -1,6 +1,6 @@
 using System.Security.Claims;
-using CourtDiary.Core.Abstractions;
-using CourtDiary.Core.Models;
+using CourtDiary.Web.Models;
+using CourtDiary.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -57,8 +57,8 @@ public class RevalidatingAuthStateProvider : RevalidatingServerAuthenticationSta
             return false;
 
         using var scope = _scopes.CreateScope();
-        var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
-        var profile = await users.GetAsync(userId, ct);
+        var profiles = scope.ServiceProvider.GetRequiredService<ProfileService>();
+        var profile = await profiles.GetAsync(userId, ct);
 
         return profile != null && profile.SecurityStamp.ToString() == state.User.FindFirstValue(CdClaims.Stamp);
     }
@@ -68,11 +68,11 @@ public class RevalidatingAuthStateProvider : RevalidatingServerAuthenticationSta
 public class StampValidatingCookieEvents : CookieAuthenticationEvents
 {
     private const string CheckedAt = "cd:checked";
-    private readonly IUserRepository _users;
+    private readonly ProfileService _profiles;
 
-    public StampValidatingCookieEvents(IUserRepository users)
+    public StampValidatingCookieEvents(ProfileService profiles)
     {
-        _users = users;
+        _profiles = profiles;
     }
 
     public override async Task ValidatePrincipal(CookieValidatePrincipalContext context)
@@ -88,7 +88,7 @@ public class StampValidatingCookieEvents : CookieAuthenticationEvents
         var userId = context.Principal?.UserId() ?? Guid.Empty;
         UserProfile? profile = null;
         if (userId != Guid.Empty)
-            profile = await _users.GetAsync(userId, context.HttpContext.RequestAborted);
+            profile = await _profiles.GetAsync(userId, context.HttpContext.RequestAborted);
 
         if (profile == null || profile.SecurityStamp.ToString() != context.Principal!.FindFirstValue(CdClaims.Stamp))
         {

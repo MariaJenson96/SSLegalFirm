@@ -1,5 +1,5 @@
-using CourtDiary.Core.Abstractions;
-using CourtDiary.Core.Models;
+using CourtDiary.Web.Database;
+using CourtDiary.Web.Models;
 
 namespace CourtDiary.Web.BackgroundJobs;
 
@@ -35,7 +35,7 @@ public class PurgeJob : ScheduledJob
 
     protected override async Task RunAsync(IServiceProvider services, CancellationToken ct)
     {
-        var db = services.GetRequiredService<IMaintenanceRepository>();
+        var db = services.GetRequiredService<DatabaseMaintenance>();
         int rows = await db.PurgeAsync(_options.PurgeAfterDays, ct);
         _log.LogInformation("Purge removed {Rows} rows", rows);
     }

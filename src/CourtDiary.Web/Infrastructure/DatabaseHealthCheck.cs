@@ -1,4 +1,4 @@
-using CourtDiary.Core.Abstractions;
+using CourtDiary.Web.Database;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace CourtDiary.Web.Infrastructure;
@@ -6,9 +6,9 @@ namespace CourtDiary.Web.Infrastructure;
 // Used by /health.
 public class DatabaseHealthCheck : IHealthCheck
 {
-    private readonly IMaintenanceRepository _db;
+    private readonly DatabaseMaintenance _db;
 
-    public DatabaseHealthCheck(IMaintenanceRepository db)
+    public DatabaseHealthCheck(DatabaseMaintenance db)
     {
         _db = db;
     }
