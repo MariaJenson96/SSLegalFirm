@@ -17,9 +17,9 @@
         <h1>Enter the code</h1>
         <p class="cd-muted">We sent a 6-digit code to <strong class="cd-num">@PhoneRules.Mask(_state.Mobile)</strong>. It is valid for 5 minutes.</p>
 
-        @if (Env.IsDevelopment() && DevSmsSender.Peek(_state.Mobile) != null)
+        @if (Env.IsDevelopment() && SmsSender.Peek(_state.Mobile) != null)
         {
-            <div class="cd-dev-note">Development mode (no SMS provider): your code is <strong class="cd-num">@DevSmsSender.Peek(_state.Mobile)</strong></div>
+            <div class="cd-dev-note">Development mode (no SMS provider): your code is <strong class="cd-num">@SmsSender.Peek(_state.Mobile)</strong></div>
         }
         @if (_info != null) { <div class="cd-alert-success" role="status">@_info</div> }
         @if (_error != null) { <div class="cd-alert-error" role="alert">@_error</div> }

@@ -4,7 +4,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SELECT UserId, MobileNumber, FullName, Email, EnrolmentNo, PrimaryCourts, ChamberAddress,
-           DigestTime, EmailDigest, PushDigest, EveningDigest, EveningTime, AlertSound,
+           DigestTime, EmailDigest, EveningDigest, EveningTime, AlertSound,
            Role, SecurityStamp, ConsentVersion, ConsentAt, CreatedAt, RowVersion
     FROM dbo.Users
     WHERE UserId = @UserId;

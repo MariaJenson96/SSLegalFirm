@@ -7,13 +7,11 @@ namespace CourtDiary.Web.BackgroundJobs;
 public class PurgeJob : ScheduledJob
 {
     private readonly JobOptions _options;
-    private readonly IClock _clock;
     private readonly ILogger<PurgeJob> _log;
 
-    public PurgeJob(IServiceScopeFactory scopes, JobOptions options, IClock clock, ILogger<PurgeJob> log) : base(scopes, log)
+    public PurgeJob(IServiceScopeFactory scopes, JobOptions options, ILogger<PurgeJob> log) : base(scopes, log)
     {
         _options = options;
-        _clock = clock;
         _log = log;
     }
 
@@ -25,7 +23,7 @@ public class PurgeJob : ScheduledJob
     {
         get
         {
-            var now = IndiaTime.ToIst(_clock.UtcNow);
+            var now = IndiaTime.ToIst(DateTimeOffset.UtcNow);
             var next = new DateTimeOffset(now.Date.AddHours(_options.PurgeHourIst), now.Offset);
             if (next <= now)
                 next = next.AddDays(1);

@@ -4,7 +4,6 @@
 @inject ToastService Toasts
 @inject ReminderHub Reminders
 @inject IJSRuntime JS
-@inject IClock Clock
 
 <a class="cd-skip" href="@SkipHref">Skip to content</a>
 
@@ -35,7 +34,7 @@
 <div class="cd-main">
     <header class="cd-topbar cd-nav">
         <a class="cd-logo cd-phone-only" href="">Court <span>Diary</span></a>
-        <span class="cd-today cd-desktop-only cd-num">@Clock.TodayIst.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</span>
+        <span class="cd-today cd-desktop-only cd-num">@IndiaTime.Today().ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</span>
         <form class="cd-search cd-desktop-only" role="search" @onsubmit="Search">
             <Icon Name="search" Size="18" />
             <label for="cd-search-input" class="sr-only">Search cases</label>

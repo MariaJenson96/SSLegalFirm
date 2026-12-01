@@ -2,8 +2,6 @@
 @inherits AppComponentBase
 @inject HearingService Hearings
 @inject TaskService Tasks
-@inject PushService Push
-@inject IJSRuntime JS
 
 <PageTitle>Today · Court Diary</PageTitle>
 
@@ -17,15 +15,6 @@
     </div>
     <div class="cd-sub cd-num">@FmtLong(Today)</div>
 </div>
-
-@if (_pushOff)
-{
-    <div class="cd-banner cd-banner-dark" role="note">
-        <Icon Name="bell" />
-        <span class="cd-banner-text">Notifications are off on this device, so task reminders and the 8:00 AM list can be missed.</span>
-        <a href="profile#notifications" class="btn-cd btn-cd-primary btn-cd-sm">Turn on</a>
-    </div>
-}
 
 @if (_hearings == null)
 {
@@ -117,7 +106,6 @@ else
     private List<HearingListItem>? _hearings, _pending;
     private List<TaskItem>? _tasks;
     private HearingListItem? _recording;
-    private bool _pushOff;
 
     protected override Task OnUserReadyAsync() => LoadAsync();
 
@@ -129,21 +117,6 @@ else
         _hearings = await today;
         _pending = await pending;
         _tasks = await tasks;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender || !Push.IsConfigured) return;
-        try
-        {
-            var supported = await JS.InvokeAsync<bool>("cd.push.supported");
-            var endpoint = supported ? await JS.InvokeAsync<string?>("cd.push.current") : null;
-            var permission = await JS.InvokeAsync<string>("cd.push.permission");
-            _pushOff = endpoint == null && permission != "denied" && (supported || await JS.InvokeAsync<bool>("cd.push.isIos"));
-            if (_pushOff) StateHasChanged();
-        }
-        catch (JSException) { }
-        catch (JSDisconnectedException) { }
     }
 
     private void OpenRecord(HearingListItem h) => _recording = h;

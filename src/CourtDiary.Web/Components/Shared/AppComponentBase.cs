@@ -12,17 +12,30 @@ namespace CourtDiary.Web.Components.Shared;
 public abstract class AppComponentBase : ComponentBase, IDisposable
 {
     private readonly CancellationTokenSource _cts = new CancellationTokenSource();
+    private bool _disposed;
 
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
     [Inject] protected ToastService Toasts { get; set; } = default!;
     [Inject] protected NavigationManager Nav { get; set; } = default!;
-    [Inject] protected IClock Clock { get; set; } = default!;
 
     protected CancellationToken Ct => _cts.Token;
     protected Guid UserId { get; private set; }
     protected ClaimsPrincipal User { get; private set; } = new ClaimsPrincipal();
-    protected DateOnly Today => Clock.TodayIst;
+    protected DateOnly Today => IndiaTime.Today();
     protected bool IsAdmin => User.IsInRole(CdClaims.AdminRole);
+
+    // When the user leaves a page while it is still loading, its queries are cancelled.
+    // That is expected, so do not show it as an error on the next page.
+    public override async Task SetParametersAsync(ParameterView parameters)
+    {
+        try
+        {
+            await base.SetParametersAsync(parameters);
+        }
+        catch (Exception) when (_disposed)
+        {
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -56,7 +69,7 @@ public abstract class AppComponentBase : ComponentBase, IDisposable
         {
             Toasts.Error(ex.Message);
         }
-        catch (OperationCanceledException) when (Ct.IsCancellationRequested)
+        catch (Exception) when (_disposed)
         {
             // The user left the page.
         }
@@ -75,6 +88,7 @@ public abstract class AppComponentBase : ComponentBase, IDisposable
 
     public virtual void Dispose()
     {
+        _disposed = true;
         _cts.Cancel();
         _cts.Dispose();
     }

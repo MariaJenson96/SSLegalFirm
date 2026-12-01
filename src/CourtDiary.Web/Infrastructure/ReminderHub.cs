@@ -1,10 +1,9 @@
 using CourtDiary.Web.Models;
-using CourtDiary.Web.Services;
 
 namespace CourtDiary.Web.Infrastructure;
 
 // The reminder job raises this event; MainLayout listens and shows a toast in the user's open tabs.
-public class ReminderHub : IReminderNotifier
+public class ReminderHub
 {
     public event Action<DueReminder>? Reminded;
 

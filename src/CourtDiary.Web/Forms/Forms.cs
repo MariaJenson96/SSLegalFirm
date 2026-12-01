@@ -177,7 +177,6 @@ public sealed class SettingsForm
 {
     public TimeOnly DigestTime { get; set; } = new(8, 0);
     public bool EmailDigest { get; set; } = true;
-    public bool PushDigest { get; set; } = true;
     public bool EveningDigest { get; set; }
     public TimeOnly EveningTime { get; set; } = new(19, 0);
     public string AlertSound { get; set; } = "chime";
@@ -191,7 +190,6 @@ public sealed class SettingsForm
         {
             DigestTime = p.DigestTime,
             EmailDigest = p.EmailDigest,
-            PushDigest = p.PushDigest,
             EveningDigest = p.EveningDigest,
             EveningTime = p.EveningTime,
             AlertSound = p.AlertSound,

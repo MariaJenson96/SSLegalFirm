@@ -4,7 +4,7 @@ using CourtDiary.Web.Models;
 
 namespace CourtDiary.Web.Services;
 
-// Builds the daily list email (black header, gold date bar, hearings by court) and the push text.
+// Builds the daily list email: black header, gold date bar, hearings grouped by court.
 public static class DigestFormatter
 {
     public static EmailContent Email(string? name, DateOnly date, NotificationKind kind, DigestItems items, string baseUrl)
@@ -86,34 +86,6 @@ public static class DigestFormatter
             Subject = heading + ": " + Count(items.Hearings.Count, "hearing") + ", " + date.ToString("ddd dd MMM yyyy"),
             Html = html.ToString(),
             Text = text.ToString()
-        };
-    }
-
-    public static PushMessage Push(DateOnly date, NotificationKind kind, DigestItems items)
-    {
-        bool evening = kind == NotificationKind.EveningDigest;
-
-        string title = (evening ? "Tomorrow" : "Today") + ": " + Count(items.Hearings.Count, "hearing");
-        if (items.Tasks.Count > 0)
-            title += ", " + Count(items.Tasks.Count, "task");
-
-        string body;
-        if (items.Hearings.Count == 0)
-        {
-            body = string.Join(" · ", items.Tasks.Take(3).Select(t => t.Title));
-        }
-        else
-        {
-            var parts = HearingService.GroupByCourt(items.Hearings).Select(g => g.CourtName + ": " + g.Items.Count);
-            body = string.Join(" · ", parts);
-        }
-
-        return new PushMessage
-        {
-            Title = title,
-            Body = body,
-            Url = evening ? "/calendar?day=" + date.ToString("yyyy-MM-dd") : "/",
-            Tag = "digest-" + date.ToString("yyyyMMdd") + "-" + (int)kind
         };
     }
 

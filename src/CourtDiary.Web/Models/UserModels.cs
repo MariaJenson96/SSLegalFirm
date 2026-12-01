@@ -20,7 +20,6 @@ public class UserProfile
     public string? ChamberAddress { get; set; }
     public TimeOnly DigestTime { get; set; }
     public bool EmailDigest { get; set; }
-    public bool PushDigest { get; set; }
     public bool EveningDigest { get; set; }
     public TimeOnly EveningTime { get; set; }
     public string AlertSound { get; set; } = "chime";
@@ -39,7 +38,6 @@ public class AdminStats
     public int ActiveUsers30d { get; set; }
     public int TotalCases { get; set; }
     public int HearingsToday { get; set; }
-    public int UsersWithPush { get; set; }
     public int TotalNotes { get; set; }
 }
 
@@ -54,5 +52,4 @@ public class AdminUserRow
     public DateTime CreatedAt { get; set; }
     public DateTime? LastSignInAt { get; set; }
     public int CaseCount { get; set; }
-    public int PushCount { get; set; }
 }

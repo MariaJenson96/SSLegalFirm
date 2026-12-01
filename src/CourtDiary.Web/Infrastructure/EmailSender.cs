@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Mail;
-using CourtDiary.Web.Services;
 
 namespace CourtDiary.Web.Infrastructure;
 
@@ -17,12 +16,13 @@ public class EmailOptions
     public string? PickupDirectory { get; set; }
 }
 
-public class SmtpEmailSender : IEmailSender
+// Sends the daily list email by SMTP (or saves it as a file in Development).
+public class EmailSender
 {
     private readonly EmailOptions _options;
-    private readonly ILogger<SmtpEmailSender> _log;
+    private readonly ILogger<EmailSender> _log;
 
-    public SmtpEmailSender(EmailOptions options, ILogger<SmtpEmailSender> log)
+    public EmailSender(EmailOptions options, ILogger<EmailSender> log)
     {
         _options = options;
         _log = log;

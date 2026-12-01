@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using CourtDiary.Web.Database;
 using CourtDiary.Web.Forms;
+using CourtDiary.Web.Infrastructure;
 using CourtDiary.Web.Models;
 using Microsoft.Extensions.Options;
 
@@ -17,10 +18,10 @@ public class OtpRequested
 public class AuthService
 {
     private readonly SqlConnectionFactory _db;
-    private readonly ISmsSender _sms;
+    private readonly SmsSender _sms;
     private readonly CourtDiaryOptions _options;
 
-    public AuthService(SqlConnectionFactory db, ISmsSender sms, IOptions<CourtDiaryOptions> options)
+    public AuthService(SqlConnectionFactory db, SmsSender sms, IOptions<CourtDiaryOptions> options)
     {
         _db = db;
         _sms = sms;

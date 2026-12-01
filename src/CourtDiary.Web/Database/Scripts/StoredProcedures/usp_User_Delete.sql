@@ -16,7 +16,6 @@ BEGIN
         DELETE dbo.CaseParties       WHERE UserId = @UserId;
         DELETE dbo.Cases             WHERE UserId = @UserId;
         DELETE dbo.Courts            WHERE UserId = @UserId;
-        DELETE dbo.PushSubscriptions WHERE UserId = @UserId;
         DELETE dbo.NotificationLog   WHERE UserId = @UserId;
         DELETE dbo.OtpCodes          WHERE MobileNumber = @Mobile;
         DELETE dbo.Users             WHERE UserId = @UserId;

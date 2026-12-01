@@ -20,8 +20,8 @@ public enum CaseView : byte { All = 0, Upcoming = 1, Decided = 2, Past = 3, Date
 public enum TaskView : byte { Open = 0, DueToday = 1, Upcoming = 2, Done = 3 }
 public enum NotificationKind : byte { MorningDigest = 1, EveningDigest = 2, TaskReminder = 3 }
 
-[Flags]
-public enum NotificationChannel : byte { None = 0, Email = 1, Push = 2 }
+// Stored in NotificationLog.Channel. (2 was web push, which has been removed.)
+public enum NotificationChannel : byte { None = 0, Email = 1, InApp = 4 }
 public enum NotificationStatus : byte { Sent = 1, Failed = 2, NothingToSend = 3 }
 
 public static class EnumLabels

@@ -14,19 +14,6 @@
   const unlock = () => { audioUnlocked = true; };
   ["pointerdown", "keydown", "touchstart"].forEach(e => document.addEventListener(e, unlock, { once: true, capture: true }));
 
-  function urlBase64ToUint8Array(base64String) {
-    const padding = "=".repeat((4 - base64String.length % 4) % 4);
-    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-    const raw = atob(base64);
-    return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
-  }
-  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-  async function swRegistration() {
-    if (!("serviceWorker" in navigator)) return null;
-    return (await navigator.serviceWorker.getRegistration("/")) || navigator.serviceWorker.register("/service-worker.js", { scope: "/" });
-  }
-
   window.cd = {
     // Turns the bytes sent from Blazor into a file download.
     async download(fileName, contentType, streamRef) {
@@ -53,37 +40,6 @@
         a.currentTime = 0;
         a.play().catch(() => { });
         return true;
-      }
-    },
-
-    push: {
-      supported: () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
-      permission: () => ("Notification" in window) ? Notification.permission : "unsupported",
-      isStandalone: () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true,
-      isIos: () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
-      async current() {
-        const reg = await swRegistration();
-        const sub = reg && await reg.pushManager.getSubscription();
-        return sub ? sub.endpoint : null;
-      },
-      // Call this from a button click: iPhone only asks for permission after a tap.
-      async subscribe(publicKey) {
-        if (!window.cd.push.supported()) return { error: "unsupported" };
-        const permission = await Notification.requestPermission();
-        if (permission !== "granted") return { error: permission };
-        const reg = await swRegistration();
-        await navigator.serviceWorker.ready;
-        let sub = await reg.pushManager.getSubscription();
-        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
-        return { endpoint: sub.endpoint, p256dh: b64(sub.getKey("p256dh")), auth: b64(sub.getKey("auth")), userAgent: navigator.userAgent };
-      },
-      async unsubscribe() {
-        const reg = await swRegistration();
-        const sub = reg && await reg.pushManager.getSubscription();
-        if (!sub) return null;
-        const endpoint = sub.endpoint;
-        await sub.unsubscribe();
-        return endpoint;
       }
     }
   };
@@ -113,8 +69,4 @@
     if (p) { e.preventDefault(); window.print(); }
   });
 
-  // The service worker lets the app be installed and receive push notifications.
-  if ("serviceWorker" in navigator && window.isSecureContext) {
-    window.addEventListener("load", () => navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch(() => { }));
-  }
 })();

@@ -8,9 +8,9 @@ CREATE OR ALTER PROCEDURE dbo.usp_Digest_UsersDue
 AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT u.UserId, u.FullName, u.Email, u.EmailDigest, u.PushDigest
+    SELECT u.UserId, u.FullName, u.Email
     FROM dbo.Users u
-    WHERE (u.EmailDigest = 1 OR u.PushDigest = 1)
+    WHERE u.EmailDigest = 1
       AND ((@Kind = 1 AND u.DigestTime BETWEEN @FromTime AND @ToTime)
         OR (@Kind = 2 AND u.EveningDigest = 1 AND u.EveningTime BETWEEN @FromTime AND @ToTime))
       AND NOT EXISTS (SELECT 1 FROM dbo.NotificationLog l

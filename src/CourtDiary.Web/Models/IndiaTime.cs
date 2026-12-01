@@ -10,6 +10,11 @@ public static class IndiaTime
         return TimeZoneInfo.ConvertTime(value, Zone);
     }
 
+    public static DateOnly Today()
+    {
+        return Today(DateTimeOffset.UtcNow);
+    }
+
     public static DateOnly Today(DateTimeOffset utcNow)
     {
         return DateOnly.FromDateTime(ToIst(utcNow).DateTime);
@@ -26,15 +31,4 @@ public static class IndiaTime
         var local = date.ToDateTime(time);
         return new DateTimeOffset(local, Zone.GetUtcOffset(local));
     }
-}
-
-public interface IClock
-{
-    DateTimeOffset UtcNow { get; }
-    DateOnly TodayIst => IndiaTime.Today(UtcNow);
-}
-
-public class SystemClock : IClock
-{
-    public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
 }

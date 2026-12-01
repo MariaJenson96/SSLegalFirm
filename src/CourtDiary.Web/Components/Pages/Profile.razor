@@ -1,7 +1,6 @@
 @page "/profile"
 @inherits AppComponentBase
 @inject ProfileService ProfileSvc
-@inject PushService Push
 @inject IJSRuntime JS
 
 <PageTitle>Profile · Court Diary</PageTitle>
@@ -32,23 +31,8 @@ else
         </div>
         <div class="col-lg-6">
             <section class="cd-card" id="notifications" aria-labelledby="h-notif">
-                <h2 id="h-notif">Notifications</h2>
-                <div class="cd-banner @(_pushOn ? "" : "cd-banner-dark")" style="margin-bottom:12px">
-                    <Icon Name="bell" />
-                    <span class="cd-banner-text">
-                        @if (!Push.IsConfigured) { <text>Push notifications are not set up on this server.</text> }
-                        else if (_pushOn) { <text>Push notifications are on for this browser.</text> }
-                        else if (_permission == "denied") { <text>Notifications are blocked for this site. Allow them in the browser's site settings, then try again.</text> }
-                        else if (_iosNeedsInstall) { <text>On iPhone and iPad, first tap Share → <strong>Add to Home Screen</strong>, open Court Diary from the Home Screen, then turn on notifications.</text> }
-                        else if (!_pushSupported) { <text>This browser does not support push notifications. Email reminders still work.</text> }
-                        else { <text>Turn on notifications to get task reminders and the daily list on this device.</text> }
-                    </span>
-                    @if (Push.IsConfigured && _pushSupported)
-                    {
-                        if (_pushOn) { <button type="button" class="btn-cd btn-cd-secondary btn-cd-sm" @onclick="TurnOffPush">Turn off</button> }
-                        else if (_permission != "denied") { <button type="button" class="btn-cd btn-cd-primary btn-cd-sm" @onclick="TurnOnPush">Turn on notifications</button> }
-                    }
-                </div>
+                <h2 id="h-notif">Daily list and reminders</h2>
+                <p class="cd-muted cd-small">The daily list is sent to your email. Task reminders show in the app with a sound.</p>
                 <EditForm Model="_settingsForm" OnValidSubmit="SaveSettings" class="cd-form">
                     <div class="cd-form-grid">
                         <div class="cd-field">
@@ -66,7 +50,6 @@ else
                         </div>
                     </div>
                     <label class="cd-check"><InputCheckbox class="form-check-input" @bind-Value="_settingsForm.EmailDigest" /> Email me the daily list</label>
-                    <label class="cd-check"><InputCheckbox class="form-check-input" @bind-Value="_settingsForm.PushDigest" /> Push the daily list to my devices</label>
                     <label class="cd-check"><InputCheckbox class="form-check-input" @bind-Value="_settingsForm.EveningDigest" /> Also send tomorrow's list in the evening</label>
                     @if (_settingsForm.EveningDigest)
                     {
@@ -122,8 +105,7 @@ else
 @code {
     private ProfileForm? _profileForm;
     private SettingsForm? _settingsForm;
-    private bool _pushOn, _pushSupported, _iosNeedsInstall, _exporting, _confirmDelete;
-    private string _permission = "default";
+    private bool _exporting, _confirmDelete;
     private string? _deleteText;
 
     protected override Task OnUserReadyAsync() => LoadAsync();
@@ -134,27 +116,6 @@ else
         if (p == null) return;
         _profileForm = ProfileForm.From(p);
         _settingsForm = SettingsForm.From(p);
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-        await RefreshPushStateAsync();
-        StateHasChanged();
-    }
-
-    private async Task RefreshPushStateAsync()
-    {
-        try
-        {
-            _pushSupported = await JS.InvokeAsync<bool>("cd.push.supported");
-            _permission = await JS.InvokeAsync<string>("cd.push.permission");
-            _iosNeedsInstall = !_pushSupported && await JS.InvokeAsync<bool>("cd.push.isIos") && !await JS.InvokeAsync<bool>("cd.push.isStandalone");
-            var endpoint = _pushSupported ? await JS.InvokeAsync<string?>("cd.push.current") : null;
-            var mine = endpoint != null && (await Push.ListSubscriptionsAsync(UserId, Ct)).Any(s => s.Endpoint == endpoint);
-            _pushOn = mine && _permission == "granted";
-        }
-        catch (JSException) { _pushSupported = false; }
     }
 
     private async Task SaveProfile()
@@ -168,50 +129,6 @@ else
     }
 
     private async Task PlaySound() => await JS.InvokeAsync<bool>("cd.sound.play", _settingsForm!.AlertSound);
-
-    // The browser subscribes in JavaScript and we save the subscription.
-    private async Task TurnOnPush()
-    {
-        try
-        {
-            var result = await JS.InvokeAsync<PushJs>("cd.push.subscribe", Push.PublicKey);
-            if (result.Error != null || result.Endpoint == null)
-            {
-                Toasts.Error(result.Error == "denied" ? "Notifications were blocked." : "Notifications were not turned on.");
-            }
-            else
-            {
-                var subscription = new PushSubscriptionInfo
-                {
-                    Endpoint = result.Endpoint,
-                    P256dh = result.P256dh!,
-                    Auth = result.Auth!,
-                    UserAgent = result.UserAgent
-                };
-                await Push.SaveSubscriptionAsync(UserId, subscription, Ct);
-
-                var welcome = new PushMessage
-                {
-                    Title = "Notifications are on",
-                    Body = "You will get task reminders and the daily list here.",
-                    Url = "/",
-                    Tag = "welcome"
-                };
-                await Push.SendToUserAsync(UserId, welcome, Ct);
-                Toasts.Success("Notifications are on");
-            }
-        }
-        catch (JSException ex) { Toasts.Error("Could not turn on notifications.", ex.Message); }
-        await RefreshPushStateAsync();
-    }
-
-    private async Task TurnOffPush()
-    {
-        var endpoint = await JS.InvokeAsync<string?>("cd.push.unsubscribe");
-        if (endpoint != null) await Push.RemoveSubscriptionAsync(UserId, endpoint, Ct);
-        Toasts.Info("Notifications turned off for this browser");
-        await RefreshPushStateAsync();
-    }
 
     // Build the CSV in memory and hand it to the browser as a download.
     private async Task ExportCsv()
@@ -233,15 +150,5 @@ else
     {
         if (await TryAsync(() => ProfileSvc.DeleteAccountAsync(UserId, Ct)))
             Nav.NavigateTo("signout?deleted=1", forceLoad: true);
-    }
-
-    // What cd.push.subscribe returns from JavaScript.
-    private class PushJs
-    {
-        public string? Endpoint { get; set; }
-        public string? P256dh { get; set; }
-        public string? Auth { get; set; }
-        public string? UserAgent { get; set; }
-        public string? Error { get; set; }
     }
 }

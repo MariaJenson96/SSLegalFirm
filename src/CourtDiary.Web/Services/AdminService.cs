@@ -30,7 +30,6 @@ public class AdminService
             ActiveUsers30d = (int)reader["ActiveUsers30d"],
             TotalCases = (int)reader["TotalCases"],
             HearingsToday = (int)reader["HearingsToday"],
-            UsersWithPush = (int)reader["UsersWithPush"],
             TotalNotes = (int)reader["TotalNotes"]
         };
     }
@@ -58,8 +57,7 @@ public class AdminService
                 Role = (UserRole)(byte)reader["Role"],
                 CreatedAt = (DateTime)reader["CreatedAt"],
                 LastSignInAt = reader["LastSignInAt"] as DateTime?,
-                CaseCount = (int)reader["CaseCount"],
-                PushCount = (int)reader["PushCount"]
+                CaseCount = (int)reader["CaseCount"]
             });
         }
         return users;

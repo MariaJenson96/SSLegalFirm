@@ -77,7 +77,6 @@ builder.Services.AddSingleton<DatabaseMaintenance>();
 
 // Services (each one calls its stored procedures directly)
 builder.Services.Configure<CourtDiaryOptions>(config.GetSection(CourtDiaryOptions.Section));
-builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<CaseService>();
 builder.Services.AddScoped<CourtService>();
@@ -86,19 +85,15 @@ builder.Services.AddScoped<CalendarService>();
 builder.Services.AddScoped<TaskService>();
 builder.Services.AddScoped<NoteService>();
 builder.Services.AddScoped<ProfileService>();
-builder.Services.AddScoped<PushService>();
 builder.Services.AddScoped<DigestService>();
 builder.Services.AddScoped<ReminderService>();
 builder.Services.AddScoped<AdminService>();
 
-// SMS, email and push
+// SMS, email and in-app reminders
 builder.Services.AddSingleton(config.GetSection("Email").Get<EmailOptions>() ?? new EmailOptions());
-builder.Services.AddSingleton(config.GetSection("Push").Get<PushOptions>() ?? new PushOptions());
-builder.Services.AddSingleton<ISmsSender, DevSmsSender>();
-builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
-builder.Services.AddSingleton<IPushSender, WebPushSender>();
+builder.Services.AddSingleton<SmsSender>();
+builder.Services.AddSingleton<EmailSender>();
 builder.Services.AddSingleton<ReminderHub>();
-builder.Services.AddSingleton<IReminderNotifier>(sp => sp.GetRequiredService<ReminderHub>());
 
 // One per browser tab
 builder.Services.AddScoped<ToastService>();
@@ -113,11 +108,6 @@ if (jobOptions.Enabled)
     builder.Services.AddHostedService<TaskReminderJob>();
     builder.Services.AddHostedService<PurgeJob>();
 }
-
-builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
-
-if (!string.IsNullOrWhiteSpace(config["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
-    builder.Services.AddApplicationInsightsTelemetry();
 
 var app = builder.Build();
 
@@ -152,14 +142,40 @@ if (!app.Environment.IsDevelopment())
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
-app.UseMiddleware<SecurityHeadersMiddleware>();
+
+// Security headers: only our own scripts may run, and the site cannot be shown inside another site.
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["Content-Security-Policy"] =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; " +
+        "connect-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
+
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
-app.MapHealthChecks("/health").AllowAnonymous();
+
+// Health check for the hosting server: "Healthy" when the database answers.
+app.MapGet("/health", async (DatabaseMaintenance db, CancellationToken ct) =>
+{
+    try
+    {
+        return await db.PingAsync(ct) ? Results.Text("Healthy") : Results.StatusCode(503);
+    }
+    catch
+    {
+        return Results.StatusCode(503);
+    }
+}).AllowAnonymous();
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

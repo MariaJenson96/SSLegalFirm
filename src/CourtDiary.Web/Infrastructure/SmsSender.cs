@@ -1,19 +1,19 @@
 using System.Collections.Concurrent;
-using CourtDiary.Web.Services;
 using CourtDiary.Web.Forms;
 
 namespace CourtDiary.Web.Infrastructure;
 
-// For development only: no SMS is sent. The code is written to the log and shown on the verify page.
-// For production, add a class for your DLT-registered SMS provider that implements ISmsSender.
-public class DevSmsSender : ISmsSender
+// Sends the sign-in code by SMS.
+// Right now no SMS provider is connected: in Development the code is written to the log and shown on
+// the verify page. For production, put the call to your DLT-registered SMS provider in SendOtpAsync.
+public class SmsSender
 {
     private static readonly ConcurrentDictionary<string, string> LastCodes = new();
 
-    private readonly ILogger<DevSmsSender> _log;
+    private readonly ILogger<SmsSender> _log;
     private readonly IHostEnvironment _env;
 
-    public DevSmsSender(ILogger<DevSmsSender> log, IHostEnvironment env)
+    public SmsSender(ILogger<SmsSender> log, IHostEnvironment env)
     {
         _log = log;
         _env = env;
@@ -33,6 +33,7 @@ public class DevSmsSender : ISmsSender
         return Task.CompletedTask;
     }
 
+    // Development only: the verify page shows the last code.
     public static string? Peek(string mobile)
     {
         return LastCodes.TryGetValue(mobile, out var code) ? code : null;

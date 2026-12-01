@@ -83,7 +83,7 @@ else
                         <ValidationMessage For="() => _form.DueTime" />
                     </div>
                 </div>
-                <p class="cd-muted cd-small" style="margin:0">You get a reminder at the due time: a push notification, and an alert with sound if the app is open.</p>
+                <p class="cd-muted cd-small" style="margin:0">At the due time you get a reminder with a sound while Court Diary is open.</p>
             </EditForm>
         </ChildContent>
         <Footer>
@@ -127,7 +127,7 @@ else
     private async Task NewTask()
     {
         await EnsureCasesAsync();
-        var now = IndiaTime.ToIst(Clock.UtcNow);
+        var now = IndiaTime.ToIst(DateTimeOffset.UtcNow);
         _form = new TaskForm { DueDate = Today, DueTime = new TimeOnly(Math.Min(now.Hour + 1, 23), 0) };
     }
 

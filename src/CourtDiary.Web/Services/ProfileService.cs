@@ -40,7 +40,6 @@ public class ProfileService
             ChamberAddress = reader["ChamberAddress"] as string,
             DigestTime = TimeOnly.FromTimeSpan((TimeSpan)reader["DigestTime"]),
             EmailDigest = (bool)reader["EmailDigest"],
-            PushDigest = (bool)reader["PushDigest"],
             EveningDigest = (bool)reader["EveningDigest"],
             EveningTime = TimeOnly.FromTimeSpan((TimeSpan)reader["EveningTime"]),
             AlertSound = (string)reader["AlertSound"],
@@ -78,7 +77,6 @@ public class ProfileService
         cmd.Parameters.Add("@UserId", SqlDbType.UniqueIdentifier).Value = userId;
         cmd.Parameters.Add("@DigestTime", SqlDbType.Time).Value = form.DigestTime.ToTimeSpan();
         cmd.Parameters.Add("@EmailDigest", SqlDbType.Bit).Value = form.EmailDigest;
-        cmd.Parameters.Add("@PushDigest", SqlDbType.Bit).Value = form.PushDigest;
         cmd.Parameters.Add("@EveningDigest", SqlDbType.Bit).Value = form.EveningDigest;
         cmd.Parameters.Add("@EveningTime", SqlDbType.Time).Value = form.EveningTime.ToTimeSpan();
         cmd.Parameters.Add("@AlertSound", SqlDbType.VarChar, 20).Value = form.AlertSound;

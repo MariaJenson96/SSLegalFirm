@@ -1,34 +1,30 @@
 using System.Data;
 using CourtDiary.Web.Database;
+using CourtDiary.Web.Infrastructure;
 using CourtDiary.Web.Models;
 using Microsoft.Extensions.Options;
 
 namespace CourtDiary.Web.Services;
 
-// Sends the daily list: today's list in the morning, and tomorrow's list in the evening for users who want it.
+// Emails the daily list: today's list in the morning, and tomorrow's list in the evening for users who want it.
 public class DigestService
 {
     private readonly SqlConnectionFactory _db;
-    private readonly IEmailSender _email;
-    private readonly PushService _push;
-    private readonly IClock _clock;
+    private readonly EmailSender _email;
     private readonly CourtDiaryOptions _options;
     private readonly ILogger<DigestService> _log;
 
-    public DigestService(SqlConnectionFactory db, IEmailSender email, PushService push, IClock clock,
-        IOptions<CourtDiaryOptions> options, ILogger<DigestService> log)
+    public DigestService(SqlConnectionFactory db, EmailSender email, IOptions<CourtDiaryOptions> options, ILogger<DigestService> log)
     {
         _db = db;
         _email = email;
-        _push = push;
-        _clock = clock;
         _options = options.Value;
         _log = log;
     }
 
     public async Task<int> RunAsync(NotificationKind kind, CancellationToken ct)
     {
-        var now = _clock.UtcNow;
+        var now = DateTimeOffset.UtcNow;
         var today = IndiaTime.Today(now);
         var timeNow = IndiaTime.TimeOfDay(now);
 
@@ -48,27 +44,16 @@ public class DigestService
                 var items = await GetItemsAsync(user.UserId, listDate, ct);
                 if (!items.IsEmpty)
                 {
-                    if (user.EmailDigest && !string.IsNullOrWhiteSpace(user.Email) && _email.IsConfigured)
-                    {
-                        var mail = DigestFormatter.Email(user.FullName, listDate, kind, items, _options.BaseUrl);
-                        await _email.SendAsync(user.Email, mail.Subject, mail.Html, mail.Text, ct);
-                        channel |= NotificationChannel.Email;
-                    }
-
-                    if (user.PushDigest)
-                    {
-                        var sent = await _push.SendToUserAsync(user.UserId, DigestFormatter.Push(listDate, kind, items), ct);
-                        if (sent > 0)
-                            channel |= NotificationChannel.Push;
-                    }
-
-                    if (channel == NotificationChannel.None)
+                    if (string.IsNullOrWhiteSpace(user.Email) || !_email.IsConfigured)
                     {
                         status = NotificationStatus.Failed;
-                        detail = "No email address or push subscription";
+                        detail = "No email address, or email is not set up";
                     }
                     else
                     {
+                        var mail = DigestFormatter.Email(user.FullName, listDate, kind, items, _options.BaseUrl);
+                        await _email.SendAsync(user.Email, mail.Subject, mail.Html, mail.Text, ct);
+                        channel = NotificationChannel.Email;
                         status = NotificationStatus.Sent;
                     }
                 }
@@ -107,9 +92,7 @@ public class DigestService
             {
                 UserId = (Guid)reader["UserId"],
                 FullName = reader["FullName"] as string,
-                Email = reader["Email"] as string,
-                EmailDigest = (bool)reader["EmailDigest"],
-                PushDigest = (bool)reader["PushDigest"]
+                Email = reader["Email"] as string
             });
         }
         return users;
